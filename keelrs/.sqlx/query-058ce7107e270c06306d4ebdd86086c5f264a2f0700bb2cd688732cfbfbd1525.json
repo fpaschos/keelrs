@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE keelrs_streams SET expires_at = NULL\n              WHERE agent = $1 AND instance = $2 AND epoch = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "058ce7107e270c06306d4ebdd86086c5f264a2f0700bb2cd688732cfbfbd1525"
+}

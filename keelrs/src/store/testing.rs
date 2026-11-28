@@ -20,7 +20,9 @@ pub async fn contract(store: &Store) {
     a_live_lease_is_held(&store).await;
     an_expired_lease_is_taken_over(&store).await;
     a_released_lease_is_free_at_once_and_a_stale_release_is_a_no_op(&store).await;
+    a_released_writer_cannot_renew(&store).await;
     a_taken_over_writer_is_fenced(&store).await;
+    an_expired_lease_not_taken_over_still_writes(&store).await;
     an_append_at_the_wrong_head_stores_nothing(&store).await;
     read_returns_the_events_after_a_seq_in_order(&store).await;
 }
@@ -85,6 +87,29 @@ async fn a_released_lease_is_free_at_once_and_a_stale_release_is_a_no_op(store: 
         is_held(&third),
         "after a stale release, acquire got {third:?}"
     );
+}
+
+async fn a_released_writer_cannot_renew(store: &Store) {
+    let id = InstanceId::fresh();
+    let epoch = store.acquire(AGENT, &id).await.expect("acquire");
+    store.release(AGENT, &id, epoch).await.expect("release");
+    let renewed = store.renew(AGENT, &id, epoch).await;
+    assert!(is_fenced(&renewed), "a renew after release got {renewed:?}");
+}
+
+async fn an_expired_lease_not_taken_over_still_writes(store: &Store) {
+    let id = InstanceId::fresh();
+    let epoch = store.acquire(AGENT, &id).await.expect("acquire");
+    tokio::time::sleep(TTL * 2).await;
+    store
+        .renew(AGENT, &id, epoch)
+        .await
+        .expect("renew after expiry");
+    store
+        .append(AGENT, &id, epoch, Seq::default(), &[event(1)])
+        .await
+        .expect("append after expiry");
+    assert_eq!(seqs(store, &id, 0).await, [1]);
 }
 
 async fn a_taken_over_writer_is_fenced(store: &Store) {

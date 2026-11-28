@@ -19,10 +19,11 @@
 mod git;
 mod host;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::bail;
 use keelrs::sandbox::{self, Sandbox};
+use keelrs::store::Store;
 use keelrs::{Agent, AgentContext, InstanceId, Runtime};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -128,7 +129,10 @@ async fn main() -> anyhow::Result<()> {
     let planner = Agent::new("planner", agent(&work, &host, planner));
     let implementer = Agent::new("implementer", agent(&work, &host, implementer)).max_turns(300);
     let reviewer = Agent::new("reviewer", agent(&work, &host, reviewer));
-    let runtime = Runtime::start((&planner, &implementer, &reviewer))?;
+    // The events of every run, kept in this file; delete it to start clean.
+    let runtime = Runtime::builder()
+        .store(Store::sqlite(Path::new(env!("CARGO_MANIFEST_DIR")).join("keel.db")).await?)
+        .start((&planner, &implementer, &reviewer))?;
 
     // 1. Plan.
     let planned = runtime.instance(&planner, InstanceId::fresh())?;

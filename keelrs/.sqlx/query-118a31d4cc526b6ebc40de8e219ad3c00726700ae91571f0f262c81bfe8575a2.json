@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Hyphenated\", seq, dispatch AS \"dispatch: Hyphenated\",\n                      type AS kind, at, event AS \"event: serde_json::Value\"\n                 FROM keelrs_events\n                WHERE agent = $1 AND instance = $2 AND seq > $3\n                ORDER BY seq",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Hyphenated",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "keelrs_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "seq",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "keelrs_events",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "name": "dispatch: Hyphenated",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "keelrs_events",
+            "name": "dispatch"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "keelrs_events",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "name": "at",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "keelrs_events",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "event: serde_json::Value",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "keelrs_events",
+            "name": "event"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "118a31d4cc526b6ebc40de8e219ad3c00726700ae91571f0f262c81bfe8575a2"
+}

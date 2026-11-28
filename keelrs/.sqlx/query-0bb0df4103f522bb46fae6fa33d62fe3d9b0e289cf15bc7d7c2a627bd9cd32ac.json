@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE keelrs_streams SET head = $1\n              WHERE agent = $2 AND instance = $3 AND epoch = $4 AND head = $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "0bb0df4103f522bb46fae6fa33d62fe3d9b0e289cf15bc7d7c2a627bd9cd32ac"
+}

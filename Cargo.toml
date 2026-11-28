@@ -27,6 +27,7 @@ schemars = "=1.2.3"
 serde = "=1.0.229"
 serde-saphyr = { version = "=2.0.0", default-features = false }
 serde_json = "=1.0.154"
+sqlx = { version = "=0.9.1", default-features = false }
 thiserror = "=2.0.21"
 tokio = "=1.54.1"
 tokio-util = "=0.7.20"

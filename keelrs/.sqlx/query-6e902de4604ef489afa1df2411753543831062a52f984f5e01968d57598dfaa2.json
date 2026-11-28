@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE keelrs_streams\n                SET expires_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) + $4\n              WHERE agent = $1 AND instance = $2 AND epoch = $3 AND expires_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "6e902de4604ef489afa1df2411753543831062a52f984f5e01968d57598dfaa2"
+}

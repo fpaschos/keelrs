@@ -28,6 +28,7 @@ schemars.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 serde-saphyr = { workspace = true, features = ["deserialize"] }
 serde_json.workspace = true
+sqlx = { workspace = true, features = ["runtime-tokio", "sqlite-bundled", "migrate", "macros", "uuid", "json"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "macros", "rt", "time", "fs", "process", "io-util", "net"] }
 tokio-util.workspace = true
