@@ -19,7 +19,7 @@
 mod git;
 mod host;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::bail;
 use keelrs::sandbox::{self, Sandbox};
@@ -131,7 +131,7 @@ async fn main() -> anyhow::Result<()> {
     let reviewer = Agent::new("reviewer", agent(&work, &host, reviewer));
     // The events of every run, kept in this file; delete it to start clean.
     let runtime = Runtime::builder()
-        .store(Store::sqlite(Path::new(env!("CARGO_MANIFEST_DIR")).join("keel.db")).await?)
+        .store(Store::sqlite(concat!(env!("CARGO_MANIFEST_DIR"), "/keel.db")).await?)
         .start((&planner, &implementer, &reviewer))?;
 
     // 1. Plan.

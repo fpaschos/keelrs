@@ -243,7 +243,7 @@ impl InstanceActor {
         } = &*self.args;
         for stored in store.read(name, id, Seq::default()).await? {
             let (seq, dispatch) = (stored.seq, stored.dispatch);
-            let event = Event::of(stored).map_err(|reason| StoreError::Failed { reason })?;
+            let event = Event::of(stored).map_err(crate::store::failed)?;
             self.folded.apply(seq, dispatch, event);
         }
         if self

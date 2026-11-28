@@ -330,6 +330,13 @@ impl Store {
     }
 }
 
+/// The store failed: `error`, as plain text.
+pub(crate) fn failed(error: impl fmt::Display) -> StoreError {
+    StoreError::Failed {
+        reason: error.to_string(),
+    }
+}
+
 /// Another runtime holds the lease of instance `instance` of `agent`.
 pub(crate) fn held(agent: &str, instance: &InstanceId) -> StoreError {
     StoreError::Held {
