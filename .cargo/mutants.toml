@@ -141,19 +141,25 @@ exclude_re = [
   # Not worth pinning: differs only for a lease that ends at the exact instant of the acquire.
   '^keelrs/src/store/memory\.rs:35:57: replace > with >= in <impl StoreBackend for Memory>::acquire$',
   # Not worth pinning: a Debug string.
-  '^keelrs/src/store/mod\.rs:211:9: replace <impl fmt::Debug for Store>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  '^keelrs/src/store/mod\.rs:213:9: replace <impl fmt::Debug for Store>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Overkill: tests the contract suite; only a backend that refuses a renew after expiry shows it, a fake for this mutant alone.
+  '^keelrs/src/store/testing\.rs:104:5: replace an_expired_lease_not_taken_over_still_writes with \(\)$',
+  # Overkill: tests the contract suite with timing; a TTL/2 sleep never lets the lease expire, so only a broken backend and the real clock show it.
+  '^keelrs/src/store/testing\.rs:106:28: replace \* with / in an_expired_lease_not_taken_over_still_writes$',
   # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
-  '^keelrs/src/store/testing\.rs:126:5: replace an_append_at_the_wrong_head_stores_nothing with \(\)$',
+  '^keelrs/src/store/testing\.rs:119:5: replace a_taken_over_writer_is_fenced with \(\)$',
   # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
-  '^keelrs/src/store/testing\.rs:141:5: replace read_returns_the_events_after_a_seq_in_order with \(\)$',
+  '^keelrs/src/store/testing\.rs:151:5: replace an_append_at_the_wrong_head_stores_nothing with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:166:5: replace read_returns_the_events_after_a_seq_in_order with \(\)$',
   # Not worth pinning: one contract check; catching it needs a backend that accepts a stale writer.
-  '^keelrs/src/store/testing\.rs:39:5: replace is_fenced -> bool with true$',
+  '^keelrs/src/store/testing\.rs:41:5: replace is_fenced -> bool with true$',
   # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
-  '^keelrs/src/store/testing\.rs:63:5: replace an_expired_lease_is_taken_over with \(\)$',
+  '^keelrs/src/store/testing\.rs:65:5: replace an_expired_lease_is_taken_over with \(\)$',
   # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
-  '^keelrs/src/store/testing\.rs:74:5: replace a_released_lease_is_free_at_once_and_a_stale_release_is_a_no_op with \(\)$',
-  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
-  '^keelrs/src/store/testing\.rs:94:5: replace a_taken_over_writer_is_fenced with \(\)$',
+  '^keelrs/src/store/testing\.rs:76:5: replace a_released_lease_is_free_at_once_and_a_stale_release_is_a_no_op with \(\)$',
+  # Overkill: tests the contract suite; only a backend that lets a released epoch renew shows it, a fake for this mutant alone.
+  '^keelrs/src/store/testing\.rs:96:5: replace a_released_writer_cannot_renew with \(\)$',
   # Not worth pinning: a Debug string.
   '^keelrs/src/tool\.rs:206:9: replace <impl fmt::Debug for Tool>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
 ]

@@ -1,5 +1,5 @@
 {
-  "commit": "ca12407",
+  "commit": "f05e02d",
   "date": "2026-11-29",
   "tool": "cargo-mutants 27.1.0",
   "full_run_commit": "ca12407",
@@ -17,6 +17,9 @@
     "it::sandbox_exec::a_long_line_is_split_between_characters_and_a_bad_byte_shows_as_u_fffd",
     "it::sandbox_lock::a_file_released_to_a_waiter_stays_held_from_a_third_locker",
     "it::sandbox_run::a_failing_command_gives_its_exit_and_the_tail_of_stderr_else_stdout",
+    "it::store::events_survive_the_store",
+    "it::store::the_sqlite_store_keeps_the_contract",
+    "it::store::two_stores_on_one_file_share_the_lease",
     "it::structured::a_text_reply_is_re_asked_and_a_later_finish_structured_settles",
     "it::turn_setup::a_wrong_declaration_fails_the_dispatch_with_its_reason",
     "it::turns::one_replys_calls_run_concurrently_and_are_committed_in_call_order",
@@ -35,7 +38,7 @@
     "keelrs::builtin::tests::grep::grep_stops_at_100_matches_and_cuts_lines_at_500_characters",
     "keelrs::skills::tests::a_discovered_skill_reads_a_file_from_disk_on_request",
     "keelrs::skills::tests::an_embedded_skill_lists_and_reads_the_files_in_its_folder",
-    "keelrs::store::testing::tests::a_backend_that_grants_a_held_lease_breaks_the_contract",
+    "keelrs::store::testing::tests::a_backend_that_grants_a_held_lease_breaks_the_contract - should panic",
     "keelrs::store::testing::tests::the_in_memory_store_keeps_the_contract"
   ]
 }
