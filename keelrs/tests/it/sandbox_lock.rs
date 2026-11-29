@@ -55,6 +55,22 @@ async fn a_locked_file_waits_for_its_holder_on_every_clone() {
 }
 
 #[tokio::test]
+async fn a_file_released_to_a_waiter_stays_held_from_a_third_locker() {
+    let dir = temp_dir();
+    let sb = open(&dir).await;
+    let first = sb.lock("f").await.unwrap();
+    let waiter = tokio::spawn({
+        let sb = sb.clone();
+        async move { sb.lock("f").await.unwrap() }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(first);
+    let _second = within("the waiter taking f", waiter).await.unwrap();
+    let third = tokio::time::timeout(Duration::from_millis(50), sb.lock("f")).await;
+    assert!(third.is_err(), "a third holder got f");
+}
+
+#[tokio::test]
 async fn a_lock_names_its_files_canonical_in_the_order_given() {
     let dir = temp_dir();
     let sb = open(&dir).await;

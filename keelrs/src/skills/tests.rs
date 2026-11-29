@@ -65,16 +65,6 @@ async fn read(skill: Skill, arguments: Value) -> String {
     called(&[skill], "read_skill_resource", arguments).await
 }
 
-#[tokio::test]
-async fn a_short_resource_is_read_whole() {
-    let text = read(
-        sonnet(),
-        json!({"skill": "sonnet", "path": "references/forms.md"}),
-    )
-    .await;
-    assert_eq!(text, "Petrarchan or Shakespearean.");
-}
-
 static REVIEW: Skill = crate::skill!("$CARGO_MANIFEST_DIR/tests/fixtures/skills/review");
 
 #[tokio::test]
@@ -82,6 +72,11 @@ async fn an_embedded_skill_lists_and_reads_the_files_in_its_folder() {
     let text = activate(std::slice::from_ref(&REVIEW), "review").await;
     assert!(
         text.ends_with("<skill_resources>\n- references/style.md\n</skill_resources>"),
+        "{text}"
+    );
+    // The body starts after the closing `---`.
+    assert!(
+        text.contains("Read `references/style.md`, then review.") && !text.contains("---"),
         "{text}"
     );
     let text = read(
@@ -199,11 +194,13 @@ async fn a_discovered_skill_reads_a_file_from_disk_on_request() {
         .write_str("No unused imports. Edited.")
         .unwrap();
     let text = read(
-        skill,
+        skill.clone(),
         json!({"skill": "lint", "path": "references/rules.md"}),
     )
     .await;
     assert_eq!(text, "No unused imports. Edited.");
+    // Its files come from its folder only.
+    assert!(skill.file("added.md", "x").is_err());
 }
 
 #[cfg(unix)]

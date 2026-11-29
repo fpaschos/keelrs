@@ -1,0 +1,159 @@
+# cargo-mutants config: mutants that test-housekeeping judged not worth a test.
+# One anchored regex per mutant, with its verdict and reason above it.
+# The line and column keep each regex to one site; when the code moves, a
+# full run shows the mutant again and it needs a new verdict.
+exclude_re = [
+  # Equivalent: a run of exactly 30 lines gives the empty skip range
+  # first+15..=first+14, so `>=` skips no line, as `>` does.
+  '^keelrs/src/builtin/edit\.rs:194:22: replace > with >= in around$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:170:9: delete match arm libc::SIGHUP in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:171:9: delete match arm libc::SIGINT in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:172:9: delete match arm libc::SIGQUIT in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:173:9: delete match arm libc::SIGILL in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:174:9: delete match arm libc::SIGTRAP in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:175:9: delete match arm libc::SIGABRT in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:176:9: delete match arm libc::SIGBUS in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:177:9: delete match arm libc::SIGFPE in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:182:9: delete match arm libc::SIGSEGV in sent$',
+  # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
+  '^keelrs/src/builtin/bash\.rs:183:9: delete match arm libc::SIGPIPE in sent$',
+  # Not worth pinning: a key split inside one line over 64 KB; a test depends on where the pump splits the line.
+  '^keelrs/src/builtin/bash\.rs:195:30: replace \* with \+$',
+  # Not worth pinning: a key split inside one line over 64 KB; a test depends on where the pump splits the line.
+  '^keelrs/src/builtin/bash\.rs:195:30: replace \* with /$',
+  # Not worth pinning: a key split inside one line over 64 KB; a test depends on where the pump splits the line.
+  '^keelrs/src/builtin/bash\.rs:225:28: replace > with < in Tail::push$',
+  # Not worth pinning: moves the 1 MiB hold limit by its boundary byte; only memory use changes.
+  '^keelrs/src/builtin/bash\.rs:225:28: replace > with == in Tail::push$',
+  # Not worth pinning: moves the 1 MiB hold limit by its boundary byte; only memory use changes.
+  '^keelrs/src/builtin/bash\.rs:225:28: replace > with >= in Tail::push$',
+  # Not worth pinning: changes when `Tail::keep` trims to the 100 KB tail; only memory use changes.
+  '^keelrs/src/builtin/bash\.rs:272:28: replace > with == in Tail::keep$',
+  # Not worth pinning: changes when `Tail::keep` trims to the 100 KB tail; only memory use changes.
+  '^keelrs/src/builtin/bash\.rs:272:28: replace > with >= in Tail::keep$',
+  # Not worth pinning: the boundary of the 10 MiB cap; no real command prints exactly 10 MiB.
+  '^keelrs/src/builtin/bash\.rs:73:25: replace > with >= in bash$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/sandbox/exec\.rs:256:9: replace <impl fmt::Debug for Execution>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:19: replace > with < in keep_tail$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:19: replace > with == in keep_tail$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:19: replace > with >= in keep_tail$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:33: replace \+ with \* in keep_tail$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:33: replace \+ with - in keep_tail$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:47: replace / with % in keep_tail$',
+  # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
+  '^keelrs/src/sandbox/exec\.rs:265:47: replace / with \* in keep_tail$',
+  # Not worth pinning: `CHUNK` size only moves where `Chunk` pieces break; `Chunk` promises usually whole lines.
+  '^keelrs/src/sandbox/local\.rs:40:25: replace \* with \+$',
+  # Not worth pinning: `CHUNK` size only moves where `Chunk` pieces break; `Chunk` promises usually whole lines.
+  '^keelrs/src/sandbox/local\.rs:40:25: replace \* with /$',
+  # Not worth pinning: only moves where `Chunk` pieces break; seeing it needs a timed partial write.
+  '^keelrs/src/sandbox/local\.rs:469:41: replace >= with < in pump$',
+  # Not worth pinning: only moves where `Chunk` pieces break; seeing it needs a timed partial write.
+  '^keelrs/src/sandbox/local\.rs:469:51: replace && with \|\| in pump$',
+  # Equivalent: on Unix a waited ExitStatus has a code or a signal, so the (None, None) arm never runs.
+  '^keelrs/src/sandbox/local\.rs:497:36: delete - in exit_of$',
+  # Equivalent: the body is already `LocalBuilder::default()`.
+  '^keelrs/src/sandbox/local\.rs:58:5: replace local -> LocalBuilder with Default::default\(\)$',
+  # Not worth pinning: the boundary of the 100-match cap; a false note only at exactly 100 matches.
+  '^keelrs/src/builtin/grep\.rs:132:31: replace > with >= in grep$',
+  # Equivalent: `last` past the final line only bounds a `.take()` over the file's lines, and later hits merge either way.
+  '^keelrs/src/builtin/grep\.rs:140:64: replace - with \+ in grep$',
+  # Equivalent: `last` past the final line only bounds a `.take()` over the file's lines, and later hits merge either way.
+  '^keelrs/src/builtin/grep\.rs:140:64: replace - with / in grep$',
+  # Equivalent: the whole-text regex is only a prefilter; without it every file is searched line by line with the same output.
+  '^keelrs/src/builtin/grep\.rs:203:5: replace whole_text -> Option<Regex> with None$',
+  # Equivalent: `lone_cr` only decides whether to skip the prefilter; the output is the same.
+  '^keelrs/src/builtin/grep\.rs:219:25: replace && with \|\| in lone_cr$',
+  # Equivalent: `lone_cr` only decides whether to skip the prefilter; the output is the same.
+  '^keelrs/src/builtin/grep\.rs:219:5: replace lone_cr -> bool with true$',
+  # Not worth pinning: the boundary of the 50 KB listing cap; only a listing of exactly 51200 bytes shows it.
+  '^keelrs/src/builtin/mod\.rs:117:25: replace \+ with \* in fit$',
+  # Not worth pinning: the boundary of the 50 KB listing cap; only a listing of exactly 51200 bytes shows it.
+  '^keelrs/src/builtin/mod\.rs:117:25: replace \+ with - in fit$',
+  # Equivalent: `text_of` refuses a file by its reported size, so a limit of MAX_FILE_BYTES reads every accepted file whole.
+  '^keelrs/src/builtin/mod\.rs:147:45: replace \+ with \* in read_text$',
+  # Not worth pinning: the boundary of the 16 MiB cap; only a file of exactly 16 MiB shows it.
+  '^keelrs/src/builtin/mod\.rs:147:45: replace \+ with - in read_text$',
+  # Not worth pinning: the boundary of the 16 MiB cap; only a file of exactly 16 MiB shows it.
+  '^keelrs/src/builtin/mod\.rs:156:22: replace > with >= in text_of$',
+  # Equivalent: no built-in makes a `ToolErrorKind::Timeout` error; bash reports its timeout as text.
+  '^keelrs/src/builtin/mod\.rs:88:13: delete match arm ToolErrorKind::Timeout in <impl From<ToolExecutionError> for Failed>::from$',
+  # Not worth pinning: only the line count in the reply over a file larger than 16 MiB changes.
+  '^keelrs/src/builtin/write\.rs:43:36: replace match guard size <= MAX_FILE_BYTES with true in write$',
+  # Not worth pinning: the guard still drops with its field; only the private `FileLocks` map keeps a stale entry.
+  '^keelrs/src/sandbox/lock\.rs:55:9: replace <impl Drop for Entry>::drop with \(\)$',
+  # Equivalent: `at * 1` starts the tail at the newline, which `trim_start` removes.
+  '^keelrs/src/sandbox/mod\.rs:174:73: replace \+ with \* in reason$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/sandbox/mod\.rs:605:9: replace <impl fmt::Debug for Sandbox>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: `RULES_LIMIT` is a tuning constant for ignore files read.
+  '^keelrs/src/sandbox/mod\.rs:70:31: replace \* with \+$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/sandbox/path\.rs:67:9: replace <impl fmt::Debug for SandboxPath>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Equivalent: the default body only drops its arguments, as an empty body does.
+  '^keelrs/src/actors/mod\.rs:120:9: replace Actor::start_failed with \(\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/actors/mod\.rs:148:9: replace <impl fmt::Debug for ActorRef<C>>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: the local fence behind the store's epoch fence; a test needs a backend that stalls a write past the TTL.
+  '^keelrs/src/agent/instance/lease\.rs:55:9: replace Lease::guard -> Result<\(\), StoreError> with Ok\(\(\)\)$',
+  # Not worth pinning: differs only at the exact nanosecond of the deadline.
+  '^keelrs/src/agent/instance/lease\.rs:56:27: replace < with <= in Lease::guard$',
+  # Not worth pinning: the local fence's margin behind the store's epoch fence; a test needs a write stalled between 0.9 and 1.1 TTL.
+  '^keelrs/src/agent/instance/lease\.rs:56:49: replace - with \+ in Lease::guard$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/agent/mod\.rs:86:9: replace <impl fmt::Debug for Agent<D>>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/runtime\.rs:199:9: replace <impl fmt::Debug for AnyAgent>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/runtime\.rs:39:9: replace <impl fmt::Debug for Inner>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Equivalent: the body is already `RuntimeBuilder::default()`.
+  '^keelrs/src/runtime\.rs:49:9: replace Runtime::builder -> RuntimeBuilder with Default::default\(\)$',
+  # Not worth pinning: a #[doc(hidden)] helper of the compile-time assert in `skill!`; doc tests do not run here.
+  '^keelrs/src/skills/embedded\.rs:78:5: replace from_manifest_dir -> bool with true$',
+  # Not worth pinning: a compile-time assert in `skill!`; either way a bad path fails to compile.
+  '^keelrs/src/skills/embedded\.rs:79:19: replace < with <= in from_manifest_dir$',
+  # Not worth pinning: a compile-time assert in `skill!`; either way a bad path fails to compile.
+  '^keelrs/src/skills/embedded\.rs:79:19: replace < with == in from_manifest_dir$',
+  # Not worth pinning: a #[doc(hidden)] helper of the compile-time assert in `skill!`; doc tests do not run here.
+  '^keelrs/src/skills/embedded\.rs:83:13: replace < with == in from_manifest_dir$',
+  # Not worth pinning: a #[doc(hidden)] helper of the compile-time assert in `skill!`; doc tests do not run here.
+  '^keelrs/src/skills/embedded\.rs:83:13: replace < with > in from_manifest_dir$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/skills/mod\.rs:227:9: replace <impl fmt::Debug for Skill>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: whether newlines count toward the 50 KB page budget, a detail of the constant.
+  '^keelrs/src/skills/tools\.rs:137:29: replace \+ with \* in page$',
+  # Not worth pinning: differs only for a lease that ends at the exact instant of the acquire.
+  '^keelrs/src/store/memory\.rs:35:57: replace > with >= in <impl StoreBackend for Memory>::acquire$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/store/mod\.rs:211:9: replace <impl fmt::Debug for Store>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:126:5: replace an_append_at_the_wrong_head_stores_nothing with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:141:5: replace read_returns_the_events_after_a_seq_in_order with \(\)$',
+  # Not worth pinning: one contract check; catching it needs a backend that accepts a stale writer.
+  '^keelrs/src/store/testing\.rs:39:5: replace is_fenced -> bool with true$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:63:5: replace an_expired_lease_is_taken_over with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:74:5: replace a_released_lease_is_free_at_once_and_a_stale_release_is_a_no_op with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:94:5: replace a_taken_over_writer_is_fenced with \(\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/tool\.rs:206:9: replace <impl fmt::Debug for Tool>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+]

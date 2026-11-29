@@ -48,20 +48,6 @@ async fn only_keeps_the_named_builtins_in_their_own_order() {
 }
 
 #[tokio::test]
-async fn an_unknown_name_in_only_fails_the_run() {
-    let sb = open(&temp_dir()).await;
-    let agent = sandboxed_agent(move |cx| {
-        cx.use_sandbox(&sb).only(["read", "shell"]);
-    });
-    let failed = scripted(&agent, &ScriptedModel::new(), "Go").await;
-    assert_eq!(
-        reason(failed),
-        "`only` names `shell`, which is not a built-in tool; they are \
-         read, write, edit, bash, grep, glob, delete, move"
-    );
-}
-
-#[tokio::test]
 async fn a_builtin_name_is_reserved_with_or_without_only() {
     let sb = open(&temp_dir()).await;
     for name in BUILTINS {
@@ -170,7 +156,7 @@ async fn a_turn_in_another_sandbox_forgets_what_the_builtins_read() {
     *switch.lock() = (first, false);
     let edited = go(&instance, &model).await;
     assert!(
-        edited.starts_with("error:`old_text` was not found"),
+        edited.starts_with("error:`old_text` was not found") && !edited.contains(STALE),
         "{edited}"
     );
 }

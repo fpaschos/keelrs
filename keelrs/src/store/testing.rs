@@ -53,9 +53,12 @@ async fn seqs(store: &Store, id: &InstanceId, after: u64) -> Vec<u64> {
 
 async fn a_live_lease_is_held(store: &Store) {
     let id = InstanceId::fresh();
-    store.acquire(AGENT, &id).await.expect("first acquire");
+    let epoch = store.acquire(AGENT, &id).await.expect("first acquire");
     let second = store.acquire(AGENT, &id).await;
     assert!(is_held(&second), "a second acquire got {second:?}");
+    store.renew(AGENT, &id, epoch).await.expect("renew");
+    let third = store.acquire(AGENT, &id).await;
+    assert!(is_held(&third), "an acquire after a renew got {third:?}");
 }
 
 async fn an_expired_lease_is_taken_over(store: &Store) {
@@ -167,6 +170,7 @@ async fn read_returns_the_events_after_a_seq_in_order(store: &Store) {
     );
     let epoch = store.acquire(AGENT, &id).await.expect("acquire");
     let events = [event(1), event(2)];
+    let before = now_ms();
     store
         .append(AGENT, &id, epoch, Seq::default(), &events)
         .await
@@ -175,6 +179,7 @@ async fn read_returns_the_events_after_a_seq_in_order(store: &Store) {
         .append(AGENT, &id, epoch, Seq::new(2), &[event(3)])
         .await
         .expect("append");
+    let after = now_ms();
     assert_eq!(seqs(store, &id, 1).await, [2, 3]);
     let read = store.read(AGENT, &id, Seq::default()).await.expect("read");
     let bodies: Vec<_> = read[..2]
@@ -183,12 +188,83 @@ async fn read_returns_the_events_after_a_seq_in_order(store: &Store) {
         .collect();
     let sent: Vec<_> = events.iter().map(|(_, e)| e.to_parts()).collect();
     assert_eq!(bodies, sent, "events come back as they were stored");
+    for stored in &read {
+        assert!(
+            (before..=after).contains(&stored.at),
+            "event {} stored at {} ms, not between {before} and {after}",
+            stored.seq.get(),
+            stored.at
+        );
+    }
+}
+
+/// Now, in ms since the Unix epoch.
+fn now_ms() -> u64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970");
+    u64::try_from(since.as_millis()).expect("ms in a u64")
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use super::super::memory::Memory;
+    use super::super::{Epoch, Result, Seq, Store, StoreBackend, StoreError, StoredEvent};
+    use crate::InstanceId;
+
     #[tokio::test]
     async fn the_in_memory_store_keeps_the_contract() {
-        super::contract(&super::Store::in_memory()).await;
+        super::contract(&Store::in_memory()).await;
+    }
+
+    /// [`Memory`], except that it grants every acquire, even of a held lease.
+    #[derive(Default)]
+    struct GrantsEveryAcquire(Memory);
+
+    #[async_trait::async_trait]
+    impl StoreBackend for GrantsEveryAcquire {
+        async fn acquire(&self, agent: &str, id: &InstanceId, ttl: Duration) -> Result<Epoch> {
+            match self.0.acquire(agent, id, ttl).await {
+                Err(StoreError::Held { .. }) => Ok(Epoch::new(1)),
+                acquired => acquired,
+            }
+        }
+
+        async fn renew(
+            &self,
+            agent: &str,
+            id: &InstanceId,
+            epoch: Epoch,
+            ttl: Duration,
+        ) -> Result<()> {
+            self.0.renew(agent, id, epoch, ttl).await
+        }
+
+        async fn release(&self, agent: &str, id: &InstanceId, epoch: Epoch) -> Result<()> {
+            self.0.release(agent, id, epoch).await
+        }
+
+        async fn read(&self, agent: &str, id: &InstanceId, after: Seq) -> Result<Vec<StoredEvent>> {
+            self.0.read(agent, id, after).await
+        }
+
+        async fn append(
+            &self,
+            agent: &str,
+            id: &InstanceId,
+            epoch: Epoch,
+            expected: Seq,
+            events: &[StoredEvent],
+        ) -> Result<()> {
+            self.0.append(agent, id, epoch, expected, events).await
+        }
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "a second acquire got Ok")]
+    async fn a_backend_that_grants_a_held_lease_breaks_the_contract() {
+        super::contract(&Store::new(GrantsEveryAcquire::default())).await;
     }
 }

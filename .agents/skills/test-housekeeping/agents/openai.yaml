@@ -1,0 +1,5 @@
+interface:
+  display_name: 'Test housekeeping'
+  short_description: 'Prune and strengthen tests with a mutation kill matrix'
+policy:
+  allow_implicit_invocation: false

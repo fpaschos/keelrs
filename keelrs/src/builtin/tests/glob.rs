@@ -15,6 +15,8 @@ async fn glob_lists_matching_files_sorted_leaving_out_ignored_and_hidden_unless_
         fx.glob("**/*.rs", None, true).await,
         ".hidden/notes.rs\nsrc/deep/x.rs\nsrc/lib.rs\nsrc/main.rs"
     );
+    // A pattern that names a hidden folder lists it without `hidden`.
+    assert_eq!(fx.glob(".hidden/*", None, false).await, ".hidden/notes.rs");
 }
 
 #[tokio::test]

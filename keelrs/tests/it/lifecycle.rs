@@ -196,6 +196,26 @@ async fn a_failed_persist_drops_the_queued_calls_and_a_new_incarnation_runs_the_
 }
 
 #[tokio::test]
+async fn a_running_instance_renews_its_lease_past_its_ttl() {
+    let store = Store::in_memory().lease_ttl(Duration::from_millis(300));
+    let agent = agent(|_| {}).await;
+    let model = ScriptedModel::new().hang();
+    let runtime = runtime_on(&store, &agent, &model);
+    let instance = runtime.instance(&agent, InstanceId::new("live")).unwrap();
+    instance.dispatch("One").await.unwrap();
+    until_requests(&model, 1).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    let second = runtime_on(&store, &agent, &ScriptedModel::new());
+    let other = second.instance(&agent, InstanceId::new("live")).unwrap();
+    let held = other.dispatch("Me too").await;
+    assert!(
+        matches!(held, Err(keelrs::Error::Store(StoreError::Held { .. }))),
+        "got {held:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_renewal_ends_the_actor_and_releases_its_lease() {
     let backend = Faulty::default();
     let store = Store::new(backend.clone()).lease_ttl(Duration::from_millis(300));

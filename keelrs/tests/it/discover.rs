@@ -71,13 +71,23 @@ async fn an_unquoted_value_with_a_colon_is_read_as_text() {
         "---\nname: review\ndescription: Use when: the user asks for a review: code or docs\n\
              argument-hint: [path]\n---\nBody.\n",
     );
+    // Values already quoted keep their text, colons and all.
+    write(
+        &fixture,
+        "skills/quoted/SKILL.md",
+        "---\nname: 'quoted'\ndescription: \"Use when: asked\"\nargument-hint: path: a file\n\
+             ---\nBody.\n",
+    );
     let discovered = discover(Discover::new().root(fixture.join("skills"))).await;
     assert_eq!(
         found(&discovered),
-        [(
-            "review",
-            "Use when: the user asks for a review: code or docs"
-        )]
+        [
+            ("quoted", "Use when: asked"),
+            (
+                "review",
+                "Use when: the user asks for a review: code or docs"
+            )
+        ]
     );
     assert_eq!(discovered.problems, []);
 }

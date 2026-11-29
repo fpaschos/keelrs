@@ -100,6 +100,8 @@ async fn a_backend_of_our_own_gets_write_if_and_read_files_by_default() {
         .await
         .unwrap();
     assert_eq!(files, vec![Some(b"two".to_vec()), None]);
+    // A file over the limit is `None`, not cut.
+    assert_eq!(sb.read_files(&["a.txt"], 2).await.unwrap(), vec![None]);
 }
 
 #[tokio::test]
@@ -112,6 +114,19 @@ async fn a_backend_refusing_an_operation_reaches_the_caller_as_unsupported() {
             operation: "exec"
         }))
     ));
+}
+
+#[test]
+fn an_execution_dropped_before_it_ends_is_killed() {
+    let killed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::clone(&killed);
+    let execution = Execution::new(
+        futures::stream::empty(),
+        std::future::pending::<Result<keelrs::sandbox::Exit>>(),
+        move || flag.store(true, std::sync::atomic::Ordering::SeqCst),
+    );
+    drop(execution);
+    assert!(killed.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 /// The backend calls a sandbox made, by name.

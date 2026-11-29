@@ -47,7 +47,7 @@ type Declare = fn(&mut AgentContext, &Sandbox);
 
 #[tokio::test]
 async fn a_wrong_declaration_fails_the_dispatch_with_its_reason() {
-    let cases: [(&str, Declare); 16] = [
+    let cases: [(&str, Declare); 17] = [
         // A missing model is reported before a missing sandbox.
         ("the agent function never called `use_model`", |_, _| {}),
         (
@@ -84,6 +84,14 @@ async fn a_wrong_declaration_fails_the_dispatch_with_its_reason() {
             |cx, sb| {
                 valid(cx, sb);
                 cx.use_sandbox(sb);
+            },
+        ),
+        (
+            "`only` names `shell`, which is not a built-in tool; they are \
+             read, write, edit, bash, grep, glob, delete, move",
+            |cx, sb| {
+                cx.use_model("anthropic/claude-sonnet-5-5");
+                cx.use_sandbox(sb).only(["read", "shell"]);
             },
         ),
         (
