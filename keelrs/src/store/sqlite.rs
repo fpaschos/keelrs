@@ -1,6 +1,9 @@
 //! The SQLite store: one row per stream holds its lease and head, one row
 //! per event; each lease operation is one conditional statement on the
 //! database's clock, and each append one `BEGIN IMMEDIATE` transaction.
+//!
+//! The queries are checked at run time, by the store's tests on a
+//! real file, not at compile time.
 
 use std::path::Path;
 use std::time::Duration;
@@ -32,23 +35,35 @@ impl Sqlite {
     }
 }
 
+/// One row of `keelrs_events`, as `read` selects it.
+#[derive(sqlx::FromRow)]
+struct EventRow {
+    id: Hyphenated,
+    seq: u64,
+    dispatch: Option<Hyphenated>,
+    #[sqlx(rename = "type")]
+    kind: String,
+    at: u64,
+    event: serde_json::Value,
+}
+
 // "Now" in each query: CAST(unixepoch('subsec') * 1000 AS INTEGER), the database's clock in ms.
 #[async_trait::async_trait]
 impl StoreBackend for Sqlite {
     async fn acquire(&self, agent: &str, instance: &InstanceId, ttl: Duration) -> Result<Epoch> {
-        let epoch = sqlx::query_scalar!(
-            r#"INSERT INTO keelrs_streams (agent, instance, epoch, head, expires_at)
-               VALUES ($1, $2, 1, 0, CAST(unixepoch('subsec') * 1000 AS INTEGER) + $3)
-               ON CONFLICT (agent, instance) DO UPDATE
-                 SET epoch = keelrs_streams.epoch + 1,
-                     expires_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) + $3
-                 WHERE keelrs_streams.expires_at IS NULL
-                    OR keelrs_streams.expires_at <= CAST(unixepoch('subsec') * 1000 AS INTEGER)
-               RETURNING epoch AS "epoch!: u64""#,
-            agent,
-            instance.as_str(),
-            millis(ttl)?,
+        let epoch: u64 = sqlx::query_scalar(
+            "INSERT INTO keelrs_streams (agent, instance, epoch, head, expires_at)
+             VALUES ($1, $2, 1, 0, CAST(unixepoch('subsec') * 1000 AS INTEGER) + $3)
+             ON CONFLICT (agent, instance) DO UPDATE
+               SET epoch = keelrs_streams.epoch + 1,
+                   expires_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) + $3
+               WHERE keelrs_streams.expires_at IS NULL
+                  OR keelrs_streams.expires_at <= CAST(unixepoch('subsec') * 1000 AS INTEGER)
+             RETURNING epoch",
         )
+        .bind(agent)
+        .bind(instance.as_str())
+        .bind(millis(ttl)?)
         .fetch_optional(&self.0)
         .await
         .map_err(failed)?
@@ -63,15 +78,15 @@ impl StoreBackend for Sqlite {
         epoch: Epoch,
         ttl: Duration,
     ) -> Result<()> {
-        let renewed = sqlx::query!(
+        let renewed = sqlx::query(
             "UPDATE keelrs_streams
                 SET expires_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) + $4
               WHERE agent = $1 AND instance = $2 AND epoch = $3 AND expires_at IS NOT NULL",
-            agent,
-            instance.as_str(),
-            signed(epoch.get())?,
-            millis(ttl)?,
         )
+        .bind(agent)
+        .bind(instance.as_str())
+        .bind(signed(epoch.get())?)
+        .bind(millis(ttl)?)
         .execute(&self.0)
         .await
         .map_err(failed)?
@@ -83,13 +98,13 @@ impl StoreBackend for Sqlite {
     }
 
     async fn release(&self, agent: &str, instance: &InstanceId, epoch: Epoch) -> Result<()> {
-        sqlx::query!(
+        sqlx::query(
             "UPDATE keelrs_streams SET expires_at = NULL
               WHERE agent = $1 AND instance = $2 AND epoch = $3",
-            agent,
-            instance.as_str(),
-            signed(epoch.get())?,
         )
+        .bind(agent)
+        .bind(instance.as_str())
+        .bind(signed(epoch.get())?)
         .execute(&self.0)
         .await
         .map_err(failed)?;
@@ -102,16 +117,15 @@ impl StoreBackend for Sqlite {
         instance: &InstanceId,
         after: Seq,
     ) -> Result<Vec<StoredEvent>> {
-        let rows = sqlx::query!(
-            r#"SELECT id AS "id: Hyphenated", seq AS "seq: u64", dispatch AS "dispatch: Hyphenated",
-                      type AS kind, at AS "at: u64", event AS "event: serde_json::Value"
-                 FROM keelrs_events
-                WHERE agent = $1 AND instance = $2 AND seq > $3
-                ORDER BY seq"#,
-            agent,
-            instance.as_str(),
-            signed(after.get())?,
+        let rows: Vec<EventRow> = sqlx::query_as(
+            "SELECT id, seq, dispatch, type, at, event
+               FROM keelrs_events
+              WHERE agent = $1 AND instance = $2 AND seq > $3
+              ORDER BY seq",
         )
+        .bind(agent)
+        .bind(instance.as_str())
+        .bind(signed(after.get())?)
         .fetch_all(&self.0)
         .await
         .map_err(failed)?;
@@ -139,15 +153,15 @@ impl StoreBackend for Sqlite {
         events: &[StoredEvent],
     ) -> Result<()> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await.map_err(failed)?;
-        let moved = sqlx::query!(
+        let moved = sqlx::query(
             "UPDATE keelrs_streams SET head = $1
               WHERE agent = $2 AND instance = $3 AND epoch = $4 AND head = $5",
-            signed(events.last().map_or(expected, |e| e.seq).get())?,
-            agent,
-            instance.as_str(),
-            signed(epoch.get())?,
-            signed(expected.get())?,
         )
+        .bind(signed(events.last().map_or(expected, |e| e.seq).get())?)
+        .bind(agent)
+        .bind(instance.as_str())
+        .bind(signed(epoch.get())?)
+        .bind(signed(expected.get())?)
         .execute(&mut *tx)
         .await
         .map_err(failed)?
@@ -157,18 +171,18 @@ impl StoreBackend for Sqlite {
             return Err(fenced(agent, instance));
         }
         for e in events {
-            sqlx::query!(
+            sqlx::query(
                 "INSERT INTO keelrs_events (agent, instance, seq, id, dispatch, type, at, event)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-                agent,
-                instance.as_str(),
-                signed(e.seq.get())?,
-                e.id.0.hyphenated(),
-                e.dispatch.map(|d| uuid::Uuid::from(d).hyphenated()),
-                e.kind,
-                signed(e.at)?,
-                e.event,
             )
+            .bind(agent)
+            .bind(instance.as_str())
+            .bind(signed(e.seq.get())?)
+            .bind(e.id.0.hyphenated())
+            .bind(e.dispatch.map(|d| uuid::Uuid::from(d).hyphenated()))
+            .bind(&e.kind)
+            .bind(signed(e.at)?)
+            .bind(&e.event)
             .execute(&mut *tx)
             .await
             .map_err(failed)?;
@@ -177,7 +191,8 @@ impl StoreBackend for Sqlite {
     }
 }
 
-/// `n` as SQLite's INTEGER; a value past `i64::MAX` fails the store.
+/// `n` as SQLite's INTEGER for a bind (sqlx decodes a `u64` but cannot
+/// encode one); a value past `i64::MAX` fails the store.
 fn signed(n: u64) -> Result<i64> {
     i64::try_from(n).map_err(failed)
 }

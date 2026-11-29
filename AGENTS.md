@@ -69,9 +69,6 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace
 cargo deny check   # examples: cargo deny --manifest-path examples/Cargo.toml check
-(cd keelrs && DATABASE_URL=sqlite://$PWD/dev.db cargo sqlx prepare --check)   # root workspace only
 ```
-
-After a query changes, migrate `keelrs/dev.db` (`cd keelrs && DATABASE_URL=sqlite://$PWD/dev.db sqlx database setup --source migrations/sqlite`) and run `cargo sqlx prepare` there.
 
 A change to `keelrs` can stale `examples/Cargo.lock`: refresh it with `cargo update --manifest-path examples/Cargo.toml -p keelrs` before the locked examples checks.
