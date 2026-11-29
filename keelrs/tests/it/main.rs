@@ -14,6 +14,7 @@ mod sandbox_exec;
 mod sandbox_lock;
 mod sandbox_run;
 mod skills;
+mod store;
 mod structured;
 mod support;
 mod turn_setup;

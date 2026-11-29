@@ -1,6 +1,6 @@
 //! The ids that name an agent instance and a dispatch.
 
-use derive_more::Display;
+use derive_more::{Display, From, Into};
 use serde::{Deserialize, Serialize};
 
 /// The name of one agent instance: a later
@@ -35,7 +35,7 @@ impl InstanceId {
 /// The name keelrs gives one dispatch when it is made: unique everywhere and
 /// kept across restarts. The receipt carries it, and every event the dispatch
 /// causes is marked with it.
-#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, From, Into)]
 #[serde(transparent)]
 pub struct DispatchId(uuid::Uuid);
 

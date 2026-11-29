@@ -2,14 +2,14 @@
 //! runtime, the lease between two runtimes, the instance's data and abort.
 //! Most runs fail fast (no model is declared).
 
-use keelrs::store::{Store, StoreError};
+use keelrs::store::Store;
 use keelrs::testing::ScriptedModel;
 use keelrs::{Agent, AgentContext, Error, InstanceId, Receipt, Runtime};
 use serde_json::json;
 use tokio::time::timeout;
 
 use crate::support::{
-    TIMEOUT, agent, clock, is_aborted, is_failed, is_unavailable, once_free, runtime_on,
+    TIMEOUT, agent, clock, is_aborted, is_failed, is_held, is_unavailable, once_free, runtime_on,
     until_requests,
 };
 
@@ -38,10 +38,7 @@ async fn a_second_runtime_is_held_off_until_the_first_drops() {
     let second = on(&store, &agent);
     let other = second.instance_with(&agent, id, 7).unwrap();
     let held = other.dispatch("Me too").await;
-    assert!(
-        matches!(held, Err(Error::Store(StoreError::Held { .. }))),
-        "got {held:?}"
-    );
+    assert!(is_held(&held), "got {held:?}");
 
     drop(first);
     let receipt = once_free(|| other.dispatch("Me too")).await.unwrap();

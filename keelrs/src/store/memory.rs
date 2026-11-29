@@ -6,7 +6,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use tokio::time::Instant;
 
-use super::{Epoch, Result, Seq, StoreBackend, StoreError, StoredEvent, fenced};
+use super::{Epoch, Result, Seq, StoreBackend, StoredEvent, fenced, held};
 use crate::InstanceId;
 
 /// Streams keyed by `(agent, instance)`.
@@ -33,10 +33,7 @@ impl StoreBackend for Memory {
         let mut streams = self.0.lock();
         let stream = streams.entry(key(agent, instance)).or_default();
         if stream.expires.is_some_and(|expires| expires > now) {
-            return Err(StoreError::Held {
-                agent: agent.to_owned(),
-                id: instance.clone(),
-            });
+            return Err(held(agent, instance));
         }
         stream.epoch += 1;
         stream.expires = Some(now + ttl);

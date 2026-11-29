@@ -66,6 +66,10 @@ pub(crate) fn is_fenced<T>(result: &keelrs::Result<T>) -> bool {
     matches!(result, Err(Error::Store(StoreError::Fenced { .. })))
 }
 
+pub(crate) fn is_held<T>(result: &keelrs::Result<T>) -> bool {
+    matches!(result, Err(Error::Store(StoreError::Held { .. })))
+}
+
 pub(crate) fn is_unavailable<T>(result: &keelrs::Result<T>) -> bool {
     matches!(result, Err(Error::InstanceUnavailable { .. }))
 }

@@ -16,6 +16,7 @@
 //!   lease may have happened without its result being stored.
 
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -29,6 +30,7 @@ use crate::{DispatchId, InstanceId};
 type Result<T> = std::result::Result<T, StoreError>;
 
 mod memory;
+mod sqlite;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
@@ -235,6 +237,21 @@ impl Store {
         Self::new(memory::Memory::default())
     }
 
+    /// A store in the SQLite file at `path`, created if missing, with 30 s
+    /// leases. It applies the store's migrations the file does not have yet.
+    ///
+    /// One file usually serves one runtime, which hosts many agents and
+    /// flows. Several runtimes on one machine may share the file, with
+    /// trade-offs: one writer at a time, and writers wait while the file is
+    /// busy. Replicas on several machines need a Postgres store.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Failed`] if the file cannot be opened or migrated.
+    pub async fn sqlite(path: impl AsRef<Path>) -> Result<Self> {
+        Ok(Self::new(sqlite::Sqlite::open(path.as_ref()).await?))
+    }
+
     /// How long a lease lasts unless renewed; a writer renews it every third
     /// of this, and stops running tools once it may have run out.
     #[must_use]
@@ -310,6 +327,21 @@ impl Store {
         self.backend
             .append(agent, instance, epoch, expected, &stored)
             .await
+    }
+}
+
+/// The store failed: `error`, as plain text.
+pub(crate) fn failed(error: impl fmt::Display) -> StoreError {
+    StoreError::Failed {
+        reason: error.to_string(),
+    }
+}
+
+/// Another runtime holds the lease of instance `instance` of `agent`.
+pub(crate) fn held(agent: &str, instance: &InstanceId) -> StoreError {
+    StoreError::Held {
+        agent: agent.to_owned(),
+        id: instance.clone(),
     }
 }
 
