@@ -1,6 +1,6 @@
 ---
 name: test-housekeeping
-description: Prune redundant tests and strengthen weak ones, judged by a mutation-testing kill matrix. Run on a branch's diff while developing, refresh the matrix after a merge, and run on the whole suite from time to time.
+description: Prune redundant tests and strengthen weak ones, judged by a mutation-testing kill matrix. Run on a branch's diff while developing, refresh the matrix after a merge, and run on the whole suite from time to time. Each run ends with a test-health report.
 disable-model-invocation: true
 argument-hint: "full | diff [base] | refresh"
 ---
@@ -28,6 +28,8 @@ Take the mode from the argument; ask when it is missing.
 - `full`: prune (steps 2–6), then strengthen (step 7).
 - `diff [base]`: strengthen only (step 7), on the mutants in lines changed since `base`, by default the merge-base with the adapter's default branch. The matrix files stay as they are: the branch commits tests and exclusions only.
 - `refresh`: bring the matrix up to `HEAD` on the default branch without a full run (step 2, Refresh), commit it, report the changed files' missed mutants, and stop.
+
+Every mode ends with step 8, the report, also when it stops early.
 
 The cycle: `diff` on a branch before its PR, `refresh` on the default branch after each merge, `full` when `unknown_tests` has grown or before a prune. Only `full` learns every kill set, so only `full` prunes.
 
@@ -159,3 +161,19 @@ A **drafter subagent** gives one batch its verdicts. Start each with a fresh con
 Done when every missed mutant in scope has a checked verdict, every approved gap has a proven test, and every exclusion carries its reason.
 
 Then tell the user how many `unknown_tests` the matrix now carries, and offer a fresh full run with its time (adapter *Run*), so the next prune judges the new tests too.
+
+## 8. Report
+
+The report is the project's test health: a pass/fail verdict, the headline metrics, the weakest files, and the files the matrix has not measured. Make it once the mode's last step is done and the user has started nothing else.
+
+1. In the background, adapter *Coverage* into `<scratch>/coverage.lcov`; meanwhile the adapter's *Exclusions* printer into `<scratch>/exclusions.jsonl`.
+2. Run the script with the adapter's report variables and *Run* source paths:
+
+   ```sh
+   SOURCE_PATHS=<adapter> MIN_LINES=<adapter> MIN_STRENGTH=<adapter> MAX_STALE_FILES=<adapter> \
+     $SKILL/scripts/report.sh <dir> <scratch>/coverage.lcov <scratch>/exclusions.jsonl
+   ```
+
+3. Paste its output unchanged. Under it, one line per failed condition names the mode that fixes it: changed source files, `refresh` on the default branch or `diff <matrix commit>` on a branch; low test strength, `diff` or `full` on the weakest files; low line coverage, the *No cov* gaps.
+
+Done when the user has the report and the next step for each failed condition.
