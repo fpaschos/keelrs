@@ -4,7 +4,10 @@
   "tool": "cargo-mutants 27.1.0",
   "full_run_commit": "ca12407",
   "unknown_tests": [
+    "it::locks::a_users_locked_tool_and_a_builtin_on_one_file_both_land",
     "it::sandbox_run::a_failing_command_gives_its_exit_and_the_tail_of_stderr_else_stdout",
+    "it::turn_setup::a_wrong_declaration_fails_the_dispatch_with_its_reason",
+    "keelrs::actors::tests::a_dropped_guard_cancels_its_future_and_a_detached_one_comes_back",
     "keelrs::builtin::tests::files::delete_and_move_take_existing_regular_files_only"
   ]
 }

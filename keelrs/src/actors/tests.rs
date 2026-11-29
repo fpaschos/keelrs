@@ -98,21 +98,14 @@ async fn pipe(
 }
 
 #[tokio::test]
-async fn a_dropped_guard_cancels_its_future() {
-    let r = prober();
-    let (open, gate) = oneshot::channel();
-    let served = pipe(&r, Guard::Drop, gate).await;
-    let _ = open.send(());
-    assert!(served.await.is_err(), "the future came back");
-}
-
-#[tokio::test]
-async fn a_detached_future_runs_to_its_end_and_comes_back() {
-    let r = prober();
-    let (open, gate) = oneshot::channel();
-    let served = pipe(&r, Guard::Detach, gate).await;
-    let _ = open.send(());
-    assert!(served.await.is_ok(), "the future did not come back");
+async fn a_dropped_guard_cancels_its_future_and_a_detached_one_comes_back() {
+    for (guard, comes_back) in [(Guard::Drop, false), (Guard::Detach, true)] {
+        let r = prober();
+        let (open, gate) = oneshot::channel();
+        let served = pipe(&r, guard, gate).await;
+        let _ = open.send(());
+        assert_eq!(served.await.is_ok(), comes_back, "comes back: {comes_back}");
+    }
 }
 
 #[tokio::test]

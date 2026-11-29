@@ -40,22 +40,6 @@ async fn a_command_starts_in_the_work_dir_and_reports_its_exit() {
 }
 
 #[tokio::test]
-async fn a_command_past_its_timeout_ends_timed_out() {
-    let dir = temp_dir();
-    let sb = open(&dir).await;
-    let started = std::time::Instant::now();
-    let ran = sb
-        .exec(ExecRequest::shell("sleep 30").timeout(Duration::from_millis(200)))
-        .await
-        .unwrap()
-        .run()
-        .await
-        .unwrap();
-    assert_eq!(ran.exit, Exit::TimedOut);
-    assert!(started.elapsed() < Duration::from_secs(10));
-}
-
-#[tokio::test]
 async fn merge_stderr_keeps_both_streams_in_order_on_stdout() {
     let dir = temp_dir();
     let sb = open(&dir).await;

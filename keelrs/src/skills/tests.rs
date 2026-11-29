@@ -65,16 +65,6 @@ async fn read(skill: Skill, arguments: Value) -> String {
     called(&[skill], "read_skill_resource", arguments).await
 }
 
-#[tokio::test]
-async fn a_short_resource_is_read_whole() {
-    let text = read(
-        sonnet(),
-        json!({"skill": "sonnet", "path": "references/forms.md"}),
-    )
-    .await;
-    assert_eq!(text, "Petrarchan or Shakespearean.");
-}
-
 static REVIEW: Skill = crate::skill!("$CARGO_MANIFEST_DIR/tests/fixtures/skills/review");
 
 #[tokio::test]

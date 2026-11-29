@@ -66,34 +66,28 @@ async fn free(sb: &Sandbox, path: &str) -> bool {
 }
 
 #[tokio::test]
-async fn a_users_locked_tool_and_an_edit_of_one_file_both_land() {
-    let dir = temp_dir();
-    let sb = open(&dir).await;
-    write(&dir, "f", "one\n");
-    let model = ScriptedModel::new().calls([
-        ("c1", "append", json!({})),
-        ("c2", "edit", edit("f", "one", "1")),
-    ]);
-    let results = results(&appending_in(&sb, "f"), model).await;
-    assert!(all_ok(&results), "{results:?}");
-    dir.child("f").assert("1\ntwo\n");
-    assert!(free(&sb, "f").await);
-}
-
-#[tokio::test]
-async fn a_users_locked_tool_and_a_write_of_one_file_run_one_after_the_other() {
-    let dir = temp_dir();
-    let sb = open(&dir).await;
-    write(&dir, "f", "one\n");
-    let write = json!({"path": "f", "content": "new\n"});
-    let model = ScriptedModel::new().calls([("c1", "append", json!({})), ("c2", "write", write)]);
-    let results = results(&appending_in(&sb, "f"), model).await;
-    assert!(all_ok(&results), "{results:?}");
-    // Append first, then the write replaces the file whole; or the write
-    // first, then the append. Never the append over the text it read before.
-    let text = String::from_utf8(sb.read("f", 1024).await.unwrap().bytes).unwrap();
-    assert!(text == "new\n" || text == "new\ntwo\n", "{text:?}");
-    assert!(free(&sb, "f").await);
+async fn a_users_locked_tool_and_a_builtin_on_one_file_both_land() {
+    // An edit lands on whatever the append left, in either order. A write
+    // replaces the file whole after the append, or the append follows it;
+    // never the append over the text it read before the write.
+    for (call, args, lands) in [
+        ("edit", edit("f", "one", "1"), &["1\ntwo\n"][..]),
+        (
+            "write",
+            json!({"path": "f", "content": "new\n"}),
+            &["new\n", "new\ntwo\n"][..],
+        ),
+    ] {
+        let dir = temp_dir();
+        let sb = open(&dir).await;
+        write(&dir, "f", "one\n");
+        let model = ScriptedModel::new().calls([("c1", "append", json!({})), ("c2", call, args)]);
+        let results = results(&appending_in(&sb, "f"), model).await;
+        assert!(all_ok(&results), "{call}: {results:?}");
+        let text = String::from_utf8(sb.read("f", 1024).await.unwrap().bytes).unwrap();
+        assert!(lands.contains(&text.as_str()), "{call}: {text:?}");
+        assert!(free(&sb, "f").await, "{call}");
+    }
 }
 
 #[tokio::test]
