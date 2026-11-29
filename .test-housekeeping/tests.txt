@@ -136,6 +136,8 @@ keelrs::builtin::tests::bash::bash_shows_the_end_of_a_last_line_longer_than_50_k
 keelrs::builtin::tests::bash::bash_stops_a_command_once_it_has_printed_10_mb
 keelrs::builtin::tests::edit::edit_of_a_file_changed_elsewhere_since_it_was_read_keeps_that_change
 keelrs::builtin::tests::edit::edit_of_a_file_grown_past_16_mb_since_it_was_read_is_refused_and_leaves_it_whole
+keelrs::builtin::tests::edit::edit_of_a_long_run_shows_its_ends_and_counts_the_middle
+keelrs::builtin::tests::edit::edit_of_many_places_lists_8_and_shows_up_to_60_lines
 keelrs::builtin::tests::edit::edit_of_text_changed_since_it_was_read_asks_for_a_new_read
 keelrs::builtin::tests::edit::edit_of_text_found_nowhere_shows_the_closest_text
 keelrs::builtin::tests::edit::edit_replaces_exact_text_and_shows_the_lines_around_it

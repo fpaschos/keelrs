@@ -8,6 +8,9 @@
     "it::sandbox_run::a_failing_command_gives_its_exit_and_the_tail_of_stderr_else_stdout",
     "it::turn_setup::a_wrong_declaration_fails_the_dispatch_with_its_reason",
     "keelrs::actors::tests::a_dropped_guard_cancels_its_future_and_a_detached_one_comes_back",
+    "keelrs::builtin::tests::edit::edit_of_a_long_run_shows_its_ends_and_counts_the_middle",
+    "keelrs::builtin::tests::edit::edit_of_many_places_lists_8_and_shows_up_to_60_lines",
+    "keelrs::builtin::tests::edit::edit_replaces_exact_text_and_shows_the_lines_around_it",
     "keelrs::builtin::tests::files::delete_and_move_take_existing_regular_files_only"
   ]
 }
