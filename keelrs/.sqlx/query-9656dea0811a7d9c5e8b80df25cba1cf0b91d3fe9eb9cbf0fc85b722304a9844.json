@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Hyphenated\", seq, dispatch AS \"dispatch: Hyphenated\",\n                      type AS kind, at, event AS \"event: serde_json::Value\"\n                 FROM keelrs_events\n                WHERE agent = $1 AND instance = $2 AND seq > $3\n                ORDER BY seq",
+  "query": "SELECT id AS \"id: Hyphenated\", seq AS \"seq: u64\", dispatch AS \"dispatch: Hyphenated\",\n                      type AS kind, at AS \"at: u64\", event AS \"event: serde_json::Value\"\n                 FROM keelrs_events\n                WHERE agent = $1 AND instance = $2 AND seq > $3\n                ORDER BY seq",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "seq",
+        "name": "seq: u64",
         "ordinal": 1,
         "type_info": "Integer",
         "origin": {
@@ -48,7 +48,7 @@
         }
       },
       {
-        "name": "at",
+        "name": "at: u64",
         "ordinal": 4,
         "type_info": "Integer",
         "origin": {
@@ -82,5 +82,5 @@
       false
     ]
   },
-  "hash": "118a31d4cc526b6ebc40de8e219ad3c00726700ae91571f0f262c81bfe8575a2"
+  "hash": "9656dea0811a7d9c5e8b80df25cba1cf0b91d3fe9eb9cbf0fc85b722304a9844"
 }

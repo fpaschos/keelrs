@@ -44,7 +44,7 @@ impl StoreBackend for Sqlite {
                      expires_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) + $3
                  WHERE keelrs_streams.expires_at IS NULL
                     OR keelrs_streams.expires_at <= CAST(unixepoch('subsec') * 1000 AS INTEGER)
-               RETURNING epoch AS "epoch!""#,
+               RETURNING epoch AS "epoch!: u64""#,
             agent,
             instance.as_str(),
             millis(ttl)?,
@@ -53,7 +53,7 @@ impl StoreBackend for Sqlite {
         .await
         .map_err(failed)?
         .ok_or_else(|| held(agent, instance))?;
-        Ok(Epoch::new(unsigned(epoch)?))
+        Ok(Epoch::new(epoch))
     }
 
     async fn renew(
@@ -103,8 +103,8 @@ impl StoreBackend for Sqlite {
         after: Seq,
     ) -> Result<Vec<StoredEvent>> {
         let rows = sqlx::query!(
-            r#"SELECT id AS "id: Hyphenated", seq, dispatch AS "dispatch: Hyphenated",
-                      type AS kind, at, event AS "event: serde_json::Value"
+            r#"SELECT id AS "id: Hyphenated", seq AS "seq: u64", dispatch AS "dispatch: Hyphenated",
+                      type AS kind, at AS "at: u64", event AS "event: serde_json::Value"
                  FROM keelrs_events
                 WHERE agent = $1 AND instance = $2 AND seq > $3
                 ORDER BY seq"#,
@@ -115,20 +115,19 @@ impl StoreBackend for Sqlite {
         .fetch_all(&self.0)
         .await
         .map_err(failed)?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(StoredEvent {
-                    id: EventId(row.id.into_uuid()),
-                    agent: agent.to_owned(),
-                    instance: instance.clone(),
-                    seq: Seq::new(unsigned(row.seq)?),
-                    dispatch: row.dispatch.map(|d| d.into_uuid().into()),
-                    at: unsigned(row.at)?,
-                    kind: row.kind,
-                    event: row.event,
-                })
+        Ok(rows
+            .into_iter()
+            .map(|row| StoredEvent {
+                id: EventId(row.id.into_uuid()),
+                agent: agent.to_owned(),
+                instance: instance.clone(),
+                seq: Seq::new(row.seq),
+                dispatch: row.dispatch.map(|d| d.into_uuid().into()),
+                at: row.at,
+                kind: row.kind,
+                event: row.event,
             })
-            .collect()
+            .collect())
     }
 
     async fn append(
@@ -181,11 +180,6 @@ impl StoreBackend for Sqlite {
 /// `n` as SQLite's INTEGER; a value past `i64::MAX` fails the store.
 fn signed(n: u64) -> Result<i64> {
     i64::try_from(n).map_err(failed)
-}
-
-/// An INTEGER read back; a negative one fails the store.
-fn unsigned(n: i64) -> Result<u64> {
-    u64::try_from(n).map_err(failed)
 }
 
 /// `ttl` in ms, as SQLite's INTEGER.
