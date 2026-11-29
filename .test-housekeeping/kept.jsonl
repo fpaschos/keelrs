@@ -1,6 +1,7 @@
 {"test":"it::builtin::a_builtin_name_is_reserved_with_or_without_only","batch":2,"tag":"contract","why":"Only test of the reserved-name message for the 8 sandbox built-ins."}
 {"test":"it::builtin::a_turn_in_another_sandbox_forgets_what_the_builtins_read","batch":2,"tag":"setup-overlap","why":"Only test that switching to another sandbox clears the read state."}
 {"test":"it::builtin::each_instance_remembers_only_what_its_own_builtins_read","batch":2,"tag":"setup-overlap","why":"Only test that read state is per instance."}
+{"test":"it::builtin::use_sandbox_alone_declares_the_builtins_before_skill_tools_and_declared_tools","batch":6,"tag":"contract","why":"Only test of the full tool order: the 8 built-ins, then `activate_skill`, then declared tools; its subsumers assert catalog text only."}
 {"test":"it::discover::a_folder_that_cannot_be_a_skill_is_skipped_with_a_problem","batch":2,"tag":"setup-overlap","why":"Only test that a missing description and broken frontmatter become problems."}
 {"test":"it::discover::a_root_yields_its_skill_folders_in_name_order","batch":2,"tag":"contract","why":"Only test of name order with several skills in one root."}
 {"test":"it::discover::a_symlink_that_leaves_the_skill_folder_is_left_out_with_a_problem","batch":5,"tag":"contract","why":"Only test that discovery leaves out a link out of the skill folder with the exact `SkillProblem` reason and skips a link loop; the subsumer lists a link that stays inside."}
@@ -22,6 +23,9 @@
 {"test":"it::lifecycle::a_held_instance_is_unavailable_once_its_runtime_drops","batch":4,"tag":"contract","why":"Only test that `dispatch` and `abort` on a held instance give `Unavailable` after its `Runtime` drops; the subsumer aborts on a live runtime."}
 {"test":"it::lifecycle::asking_for_an_instance_takes_no_lease","batch":2,"tag":"setup-overlap","why":"Only test that `runtime.instance(..)` takes no lease."}
 {"test":"it::lifecycle::calls_sent_while_the_actor_starts_are_served_in_order","batch":2,"tag":"contract","why":"Only test of call order during actor start."}
+{"test":"it::locks::a_failed_edit_releases_its_file","batch":6,"tag":"setup-overlap","why":"Only test that an edit that fails frees its file lock so a second edit lands; the kill set is edit display code it shares with every edit test."}
+{"test":"it::locks::a_users_locked_tool_and_a_builtin_on_one_file_both_land","batch":6,"tag":"setup-overlap","why":"Only test that a user's locked tool and a built-in `edit` or `write` on one file serialize to an allowed result and free the lock."}
+{"test":"it::locks::two_edits_of_one_file_from_the_same_read_both_land","batch":6,"tag":"setup-overlap","why":"Only test that two concurrent edits from one `read` both land; the unit subsumer edits once after an outside change."}
 {"test":"it::sandbox::a_dangling_link_leads_where_it_points_and_out_is_refused","batch":3,"tag":"unmutated","why":"Only test that a dangling link inside the work dir is written at its target with new folders; `dangling_target`'s link-following loop has no mutant other than its whole-body replacement."}
 {"test":"it::sandbox::a_gitignore_starting_with_a_byte_order_mark_keeps_its_first_rule","batch":2,"tag":"unmutated","why":"Only test of the BOM strip at `listing.rs:122`."}
 {"test":"it::sandbox::a_path_out_of_the_work_dir_is_refused","batch":3,"tag":"contract","why":"Only test that `read`, `read_files` and `write` give `SandboxError::OutsideWorkDir` (or `None`) for `..`, an absolute path and a link to an existing file outside a narrowed work dir."}
@@ -47,6 +51,8 @@
 {"test":"it::sandbox_run::the_exec_types_round_trip_through_json","batch":1,"tag":"","why":"kept in batch 1 review"}
 {"test":"it::skills::a_code_built_skill_file_stays_inside_its_folder","batch":5,"tag":"contract","why":"Only test that `Skill::file` refuses an absolute path, `..`, a path that climbs out and an empty path; no other test passes a bad path to `Skill::file`."}
 {"test":"it::skills::a_multi_line_description_is_one_catalog_line","batch":2,"tag":"setup-overlap","why":"Only test that a multi-line description becomes one catalog line."}
+{"test":"it::skills::activate_skill_is_declared_with_skills_and_read_skill_resource_with_files","batch":6,"tag":"contract","why":"Only test that `read_skill_resource` is declared only when a skill has files, and that skill tools come before declared tools; its subsumers assert catalog text only."}
+{"test":"it::store::events_survive_the_store","batch":6,"tag":"setup-overlap","why":"Only test that history survives closing every handle to the SQLite file and opening it again; the subsumer keeps the second store open over the whole run."}
 {"test":"it::structured::a_nullable_object_result_can_be_null_or_an_object","batch":2,"tag":"setup-overlap","why":"Only test of an `Option<Plan>` result."}
 {"test":"it::structured::a_nullable_scalar_result_can_settle_as_null","batch":2,"tag":"contract","why":"Only test of the nullable scalar schema."}
 {"test":"it::structured::a_plain_run_has_no_footer_and_no_finish_structured","batch":4,"tag":"contract","why":"Only test that a plain run sends the message as it is, no instructions and no `finish_structured`; the subsumer asserts the structured run."}
@@ -81,6 +87,7 @@
 {"test":"keelrs::builtin::tests::edit::edit_of_text_changed_since_it_was_read_asks_for_a_new_read","batch":2,"tag":"contract","why":"`edit`'s own spec line for the stale-read message."}
 {"test":"keelrs::builtin::tests::edit::edit_of_text_found_nowhere_shows_the_closest_text","batch":2,"tag":"contract","why":"Only test of the closest-text hint."}
 {"test":"keelrs::builtin::tests::files::delete_forgets_what_was_read","batch":2,"tag":"setup-overlap","why":"Only test that `delete` clears `seen`."}
+{"test":"keelrs::builtin::tests::files::delete_removes_a_file","batch":6,"tag":"contract","why":"Only test of the built-in `delete` tool's success text `Deleted a.txt.`; the subsumer calls `Sandbox::remove` directly."}
 {"test":"keelrs::builtin::tests::files::move_renames_a_file_creating_the_new_folders","batch":2,"tag":"setup-overlap","why":"Only test that `move` creates parent folders and removes the source."}
 {"test":"keelrs::builtin::tests::glob::glob_is_a_path_glob_from_the_searched_directory","batch":2,"tag":"setup-overlap","why":"Only test of the four path-glob rules."}
 {"test":"keelrs::builtin::tests::glob::glob_of_a_missing_path_says_it_is_missing","batch":2,"tag":"contract","why":"Only test of the missing-path message."}
@@ -97,3 +104,4 @@
 {"test":"keelrs::skills::tests::a_discovered_skill_refuses_a_symlink_that_leaves_its_folder","batch":2,"tag":"unmutated","why":"Only test of the Unix symlink refusal at read time."}
 {"test":"keelrs::skills::tests::a_path_outside_the_skill_or_not_in_it_is_refused","batch":2,"tag":"contract","why":"Only test of the path refusal messages."}
 {"test":"keelrs::skills::tests::a_resource_is_paged_by_offset_and_limit","batch":2,"tag":"contract","why":"Only test of `offset`, `limit` and the paging footer."}
+{"test":"keelrs::skills::tests::activating_a_skill_returns_its_instructions_and_lists_its_resources_if_any","batch":6,"tag":"contract","why":"Only test of the exact activation text, with and without `<skill_resources>`, and of the unknown-skill message listing two skills."}
