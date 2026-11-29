@@ -54,7 +54,7 @@ jq -n --slurpfile m "$matrix" --rawfile t "$tests" --rawfile u "$unknown" \
         unknown: ($unknown | length),
         mutants: ($m | length),
         caught: ($caught | length),
-        caught_without_a_named_test: ([$caught[] | select(.killed_by == [])] | length),
+        caught_by_no_current_test: ([$caught[] | select(.killed_by == [])] | length),
         missed: ([$m[] | select(.outcome == "missed")] | length),
         timeout: ([$m[] | select(.outcome == "timeout")] | length),
         unviable: ([$m[] | select(.outcome == "unviable")] | length),

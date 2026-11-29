@@ -30,7 +30,7 @@ tests_in_log() {
   ' "$1"
 }
 
-tests_in_log "$src/log/baseline.log" | cut -f2 | sort -u >"$out/tests.txt"
+tests_in_log "$src/log/baseline.log" | cut -f2 | LC_ALL=C sort -u >"$out/tests.txt"
 
 jq -r '.outcomes[] | select(.scenario != "Baseline")
        | [.scenario.Mutant.name, .summary, .log_path] | @tsv' "$src/outcomes.json" |
@@ -43,7 +43,7 @@ jq -r '.outcomes[] | select(.scenario != "Baseline")
       *) outcome=$summary ;;
     esac
     killed=$(if [[ $outcome == caught ]]; then
-      tests_in_log "$src/$log" | awk -F'\t' '$1 == "FAILED" { print $2 }' | sort -u
+      tests_in_log "$src/$log" | awk -F'\t' '$1 == "FAILED" { print $2 }' | LC_ALL=C sort -u
     fi)
     jq -cn --arg m "$mutant" --arg o "$outcome" --arg k "$killed" \
       '{mutant: $m, outcome: $o, killed_by: ($k | split("\n") | map(select(. != "")))}'
