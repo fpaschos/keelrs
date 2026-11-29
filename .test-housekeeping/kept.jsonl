@@ -3,6 +3,7 @@
 {"test":"it::builtin::each_instance_remembers_only_what_its_own_builtins_read","batch":2,"tag":"setup-overlap","why":"Only test that read state is per instance."}
 {"test":"it::discover::a_folder_that_cannot_be_a_skill_is_skipped_with_a_problem","batch":2,"tag":"setup-overlap","why":"Only test that a missing description and broken frontmatter become problems."}
 {"test":"it::discover::a_root_yields_its_skill_folders_in_name_order","batch":2,"tag":"contract","why":"Only test of name order with several skills in one root."}
+{"test":"it::discover::a_symlink_that_leaves_the_skill_folder_is_left_out_with_a_problem","batch":5,"tag":"contract","why":"Only test that discovery leaves out a link out of the skill folder with the exact `SkillProblem` reason and skips a link loop; the subsumer lists a link that stays inside."}
 {"test":"it::discover::the_first_root_wins_a_name_and_the_later_folder_is_a_problem","batch":2,"tag":"contract","why":"Only test of root precedence and the \"already discovered at\" message."}
 {"test":"it::dispatch::a_blank_id_fails","batch":2,"tag":"contract","why":"Only test of `Error::InvalidInstanceId` for a blank id."}
 {"test":"it::dispatch::a_read_issued_before_the_run_settles_gets_the_outcome","batch":2,"tag":"setup-overlap","why":"Only test that a read of a pending receipt waits for its own dispatch."}
@@ -18,10 +19,14 @@
 {"test":"it::durable::abort_with_nothing_running_does_nothing","batch":2,"tag":"setup-overlap","why":"Only test of `abort()` on an idle instance."}
 {"test":"it::lifecycle::a_call_right_after_a_failed_dispatch_starts_a_new_incarnation","batch":2,"tag":"setup-overlap","why":"Only test where the dispatch's own first append fails."}
 {"test":"it::lifecycle::a_failed_persist_drops_the_queued_calls_and_a_new_incarnation_runs_the_dispatch_again","batch":2,"tag":"setup-overlap","why":"Only test that queued calls get unavailable and the dispatch runs again."}
+{"test":"it::lifecycle::a_held_instance_is_unavailable_once_its_runtime_drops","batch":4,"tag":"contract","why":"Only test that `dispatch` and `abort` on a held instance give `Unavailable` after its `Runtime` drops; the subsumer aborts on a live runtime."}
 {"test":"it::lifecycle::asking_for_an_instance_takes_no_lease","batch":2,"tag":"setup-overlap","why":"Only test that `runtime.instance(..)` takes no lease."}
 {"test":"it::lifecycle::calls_sent_while_the_actor_starts_are_served_in_order","batch":2,"tag":"contract","why":"Only test of call order during actor start."}
+{"test":"it::sandbox::a_dangling_link_leads_where_it_points_and_out_is_refused","batch":3,"tag":"unmutated","why":"Only test that a dangling link inside the work dir is written at its target with new folders; `dangling_target`'s link-following loop has no mutant other than its whole-body replacement."}
 {"test":"it::sandbox::a_gitignore_starting_with_a_byte_order_mark_keeps_its_first_rule","batch":2,"tag":"unmutated","why":"Only test of the BOM strip at `listing.rs:122`."}
+{"test":"it::sandbox::a_path_out_of_the_work_dir_is_refused","batch":3,"tag":"contract","why":"Only test that `read`, `read_files` and `write` give `SandboxError::OutsideWorkDir` (or `None`) for `..`, an absolute path and a link to an existing file outside a narrowed work dir."}
 {"test":"it::sandbox::a_written_file_reads_back_from_a_relative_path","batch":2,"tag":"setup-overlap","why":"Only direct `write`/`read` round trip with a new folder, and only `size` check."}
+{"test":"it::sandbox::list_leaves_out_what_the_ignore_rules_do_as_rig_tools_lists_it","batch":5,"tag":"contract","why":"Only test that `Sandbox::list` equals `rig_tools`' own listing on a project with nested `.gitignore`, `.ignore`, `.git/info/exclude` and negations; the glob and grep subsumers use smaller trees."}
 {"test":"it::sandbox::list_skips_a_name_that_is_not_utf8_and_lists_the_rest","batch":1,"tag":"","why":"kept in batch 1 review"}
 {"test":"it::sandbox_backend::a_backend_refusing_an_operation_reaches_the_caller_as_unsupported","batch":1,"tag":"","why":"kept in batch 1 review"}
 {"test":"it::sandbox_exec::a_background_leftover_does_not_hold_the_command_open","batch":2,"tag":"unmutated","why":"Only test that a background child does not hold the command open."}
@@ -40,9 +45,11 @@
 {"test":"it::sandbox_run::a_missing_program_fails_with_io_because_it_never_ran","batch":2,"tag":"contract","why":"Only test that a missing program gives `SandboxError::Io`."}
 {"test":"it::sandbox_run::run_returns_stdout_without_its_trailing_newlines","batch":2,"tag":"contract","why":"Only test of the documented trim."}
 {"test":"it::sandbox_run::the_exec_types_round_trip_through_json","batch":1,"tag":"","why":"kept in batch 1 review"}
+{"test":"it::skills::a_code_built_skill_file_stays_inside_its_folder","batch":5,"tag":"contract","why":"Only test that `Skill::file` refuses an absolute path, `..`, a path that climbs out and an empty path; no other test passes a bad path to `Skill::file`."}
 {"test":"it::skills::a_multi_line_description_is_one_catalog_line","batch":2,"tag":"setup-overlap","why":"Only test that a multi-line description becomes one catalog line."}
 {"test":"it::structured::a_nullable_object_result_can_be_null_or_an_object","batch":2,"tag":"setup-overlap","why":"Only test of an `Option<Plan>` result."}
 {"test":"it::structured::a_nullable_scalar_result_can_settle_as_null","batch":2,"tag":"contract","why":"Only test of the nullable scalar schema."}
+{"test":"it::structured::a_plain_run_has_no_footer_and_no_finish_structured","batch":4,"tag":"contract","why":"Only test that a plain run sends the message as it is, no instructions and no `finish_structured`; the subsumer asserts the structured run."}
 {"test":"it::structured::a_t_that_is_not_an_object_travels_wrapped_as_result_and_settles_unwrapped","batch":2,"tag":"contract","why":"Only test of the wrapped enum schema."}
 {"test":"it::structured::a_unit_result_keeps_its_empty_object_arguments","batch":2,"tag":"contract","why":"Only test of the `()` result schema."}
 {"test":"it::structured::a_wrapped_recursive_result_checks_its_descendants_schema","batch":2,"tag":"setup-overlap","why":"Only test of a recursive type with a nested constraint."}
@@ -53,9 +60,11 @@
 {"test":"it::structured::the_first_of_two_valid_calls_in_one_reply_wins","batch":1,"tag":"","why":"kept in batch 1 review"}
 {"test":"it::structured::the_other_calls_of_the_finishing_reply_still_run","batch":1,"tag":"","why":"kept in batch 1 review"}
 {"test":"it::structured::the_recorded_value_is_the_json_the_model_sent","batch":2,"tag":"setup-overlap","why":"Only test with a `skip_serializing` field."}
+{"test":"it::turns::a_call_to_an_undeclared_tool_names_the_available_ones","batch":4,"tag":"contract","why":"Only test of the exact `tool \"…\" is not available; available tools: …` message from `rig/run.rs`."}
 {"test":"it::turns::a_sandboxed_tool_gets_the_sandbox_its_turn_declared","batch":2,"tag":"setup-overlap","why":"Only test that a `Tool::sandbox` gets the declared sandbox."}
 {"test":"it::turns::a_tool_may_take_a_name_keelrs_has_no_builtin_for","batch":2,"tag":"unmutated","why":"Only test that the reserved-name list leaves other names free."}
 {"test":"it::turns::a_tool_result_reaches_the_model_and_the_run_settles","batch":2,"tag":"setup-overlap","why":"Only test of the live tool loop's second request."}
+{"test":"it::turns::one_replys_calls_run_concurrently_and_are_committed_in_call_order","batch":4,"tag":"contract","why":"Only test that one reply's calls run concurrently (the barrier) and their results commit in call order; the subsumer checks declaration order only."}
 {"test":"it::turns::reaching_the_turn_cap_fails_the_run","batch":2,"tag":"contract","why":"Only test of the plain turn-limit message."}
 {"test":"keelrs::actors::tests::a_stop_drops_detached_futures_too","batch":1,"tag":"","why":"kept in batch 1 review"}
 {"test":"keelrs::actors::tests::spawn_with_builds_each_start_from_its_factory","batch":1,"tag":"","why":"kept in batch 1 review"}
@@ -68,6 +77,7 @@
 {"test":"keelrs::agent::rig::tests::call::arguments_the_schema_takes_but_that_do_not_decode_are_invalid_args","batch":2,"tag":"contract","why":"Only test of the decode-failure path."}
 {"test":"keelrs::agent::rig::tests::structured::a_failed_model_turn_is_not_re_asked_as_a_missing_result","batch":2,"tag":"setup-overlap","why":"Only test of a turn that ends with `FinishReason::Length`."}
 {"test":"keelrs::builtin::tests::bash::bash_past_its_timeout_is_stopped","batch":2,"tag":"contract","why":"Only test of the timeout text and the silent hint."}
+{"test":"keelrs::builtin::tests::edit::edit_of_a_file_changed_elsewhere_since_it_was_read_keeps_that_change","batch":4,"tag":"setup-overlap","why":"Only test that an edit after an outside change since the read lands and keeps that change; the subsumer edits an unchanged file."}
 {"test":"keelrs::builtin::tests::edit::edit_of_text_changed_since_it_was_read_asks_for_a_new_read","batch":2,"tag":"contract","why":"`edit`'s own spec line for the stale-read message."}
 {"test":"keelrs::builtin::tests::edit::edit_of_text_found_nowhere_shows_the_closest_text","batch":2,"tag":"contract","why":"Only test of the closest-text hint."}
 {"test":"keelrs::builtin::tests::files::delete_forgets_what_was_read","batch":2,"tag":"setup-overlap","why":"Only test that `delete` clears `seen`."}
@@ -82,6 +92,7 @@
 {"test":"keelrs::builtin::tests::grep::grep_searches_a_path_or_one_file_and_only_files_matching_a_glob","batch":2,"tag":"setup-overlap","why":"Only test of a folder `path` with a `glob`."}
 {"test":"keelrs::builtin::tests::grep::grep_with_the_largest_context_shows_the_whole_file","batch":2,"tag":"unmutated","why":"Only test of the `usize::MAX` context edge."}
 {"test":"keelrs::builtin::tests::read::read_shows_a_whole_file","batch":2,"tag":"setup-overlap","why":"Only assertion on what `read` returns."}
+{"test":"keelrs::builtin::tests::write::a_read_only_file_is_refused_as_permission_denied","batch":4,"tag":"setup-overlap","why":"Only test that an OS permission error on write gives `FailKind::PermissionDenied`; the subsumer reaches that kind through a link out of the work dir."}
 {"test":"keelrs::builtin::tests::write::write_replaces_a_file_it_cannot_read","batch":2,"tag":"unmutated","why":"Only test of replacing an unreadable file."}
 {"test":"keelrs::skills::tests::a_discovered_skill_refuses_a_symlink_that_leaves_its_folder","batch":2,"tag":"unmutated","why":"Only test of the Unix symlink refusal at read time."}
 {"test":"keelrs::skills::tests::a_path_outside_the_skill_or_not_in_it_is_refused","batch":2,"tag":"contract","why":"Only test of the path refusal messages."}
