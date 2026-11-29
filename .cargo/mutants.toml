@@ -2,6 +2,11 @@
 # One anchored regex per mutant, with its verdict and reason above it.
 # The line and column keep each regex to one site; when the code moves, a
 # full run shows the mutant again and it needs a new verdict.
+
+# Skip git-ignored files (e.g. the nested `examples/target/`) when copying the
+# tree to each build directory; cargo-mutants skips only the top-level `target/`.
+gitignore = true
+
 exclude_re = [
   # Equivalent: a run of exactly 30 lines gives the empty skip range
   # first+15..=first+14, so `>=` skips no line, as `>` does.
