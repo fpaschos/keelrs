@@ -27,7 +27,7 @@ Take the mode from the argument; ask when it is missing.
 
 - `full`: prune (steps 2–6), then strengthen (step 7).
 - `diff [base]`: strengthen only (step 7), on the mutants in lines changed since `base`, by default the merge-base with the adapter's default branch. The matrix files stay as they are: the branch commits tests and exclusions only.
-- `refresh`: bring the matrix up to `HEAD` on the default branch without a full run (step 2, Refresh), commit it, and stop.
+- `refresh`: bring the matrix up to `HEAD` on the default branch without a full run (step 2, Refresh), commit it, report the changed files' missed mutants, and stop.
 
 The cycle: `diff` on a branch before its PR, `refresh` on the default branch after each merge, `full` when `unknown_tests` has grown or before a prune. Only `full` learns every kill set, so only `full` prunes.
 
@@ -66,7 +66,15 @@ cp <scratch>/refresh/tests.txt <dir>/tests.txt
 
 Tests new since the last run join `unknown_tests`; tests that no longer exist leave it. Drop the kept lines of tests that no longer exist, as after a full run. `full_run_commit` stays: it marks the last run that knew every kill set.
 
-Done when the matrix files describe the current suite, or the user accepted the stale matrix.
+Report the changed files' missed mutants, a count per file, largest first:
+
+```sh
+jq -r 'select(.outcome == "missed") | .mutant | split(":")[0]' <scratch>/refresh/matrix.jsonl | sort | uniq -c | sort -rn
+```
+
+Code merged without a `diff` run lands here as gaps. When any mutant is missed, recommend `diff <c>` on a new branch, with `<c>` the meta `commit` this refresh started from: its scope is every line changed since the matrix last saw the code.
+
+Done when the matrix files describe the current suite and the user has the missed report, or the user accepted the stale matrix.
 
 ## 3. Find
 
