@@ -14,14 +14,22 @@ async fn delete_removes_a_file() {
 }
 
 #[tokio::test]
-async fn delete_refuses_a_directory_and_a_missing_file() {
+async fn delete_and_move_take_existing_regular_files_only() {
     let fx = Fixture::new().await;
     fx.put("src/lib.rs", LIB);
-    assert_eq!(
-        fx.delete("src").await,
-        "Err: src is not a regular file; `delete` removes files only"
-    );
-    assert_eq!(fx.delete("nope.txt").await, "Err: nope.txt: no such file");
+    for (refused, says) in [
+        (
+            fx.delete("src").await,
+            "Err: src is not a regular file; `delete` removes files only",
+        ),
+        (
+            fx.move_file("src", "lib", false).await,
+            "Err: src is not a regular file; `move` moves files only",
+        ),
+        (fx.delete("nope.txt").await, "Err: nope.txt: no such file"),
+    ] {
+        assert_eq!(refused, says);
+    }
     assert!(fx.exists("src/lib.rs"));
 }
 
@@ -58,16 +66,6 @@ async fn move_out_of_the_work_dir_names_the_path_that_leads_out() {
     assert_eq!(
         fx.move_file("../out.rs", "a.rs", false).await,
         "Err: ../out.rs is outside the work dir"
-    );
-}
-
-#[tokio::test]
-async fn move_refuses_a_directory() {
-    let fx = Fixture::new().await;
-    fx.put("src/lib.rs", LIB);
-    assert_eq!(
-        fx.move_file("src", "lib", false).await,
-        "Err: src is not a regular file; `move` moves files only"
     );
 }
 

@@ -3,5 +3,8 @@
   "date": "2026-11-29",
   "tool": "cargo-mutants 27.1.0",
   "full_run_commit": "ca12407",
-  "unknown_tests": []
+  "unknown_tests": [
+    "it::sandbox_run::a_failing_command_gives_its_exit_and_the_tail_of_stderr_else_stdout",
+    "keelrs::builtin::tests::files::delete_and_move_take_existing_regular_files_only"
+  ]
 }

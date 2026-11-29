@@ -18,7 +18,7 @@ async fn run_returns_stdout_without_its_trailing_newlines() {
 }
 
 #[tokio::test]
-async fn a_command_that_exits_non_zero_fails_with_what_it_printed() {
+async fn a_failing_command_gives_its_exit_and_the_tail_of_stderr_else_stdout() {
     let dir = temp_dir();
     let sb = open(&dir).await;
     let error = sb
@@ -36,20 +36,18 @@ async fn a_command_that_exits_non_zero_fails_with_what_it_printed() {
     assert_eq!(ran.exit, Exit::Code(3));
     assert_eq!(ran.stdout, "out\n");
     assert_eq!(ran.stderr, "oops\n");
-}
-
-#[tokio::test]
-async fn a_failure_with_nothing_on_stderr_gives_the_tail_of_stdout_or_no_reason() {
-    let dir = temp_dir();
-    let sb = open(&dir).await;
-    let merged = ExecRequest::shell("echo broke >&2; exit 1").merge_stderr();
-    let error = sb.run(merged).await.unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "`echo broke >&2; exit 1` ended with exit code 1: broke"
-    );
-    let error = sb.run(["false"]).await.unwrap_err();
-    assert_eq!(error.to_string(), "`false` ended with exit code 1");
+    for (request, says) in [
+        (
+            ExecRequest::shell("echo broke >&2; exit 1").merge_stderr(),
+            "`echo broke >&2; exit 1` ended with exit code 1: broke",
+        ),
+        (
+            ExecRequest::argv(["false"]),
+            "`false` ended with exit code 1",
+        ),
+    ] {
+        assert_eq!(sb.run(request).await.unwrap_err().to_string(), says);
+    }
 }
 
 #[tokio::test]
