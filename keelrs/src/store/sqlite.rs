@@ -1,15 +1,16 @@
 //! The SQLite store: one row per stream holds its lease and head, one row
 //! per event; each lease operation is one conditional statement on the
-//! database's clock, and each append one `BEGIN IMMEDIATE` transaction.
+//! database's clock, and each append one `BEGIN IMMEDIATE` transaction
+//! with one multi-row `INSERT`.
 //!
-//! The queries are checked at run time, by the store's tests on a
-//! real file, not at compile time.
+//! The queries are checked at run time, by the store's tests on a real
+//! file, not at compile time.
 
 use std::path::Path;
 use std::time::Duration;
 
-use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+use sqlx::{QueryBuilder, SqlitePool};
 use uuid::fmt::Hyphenated;
 
 use super::{Epoch, EventId, Result, Seq, StoreBackend, StoredEvent, failed, fenced, held};
@@ -170,19 +171,25 @@ impl StoreBackend for Sqlite {
             // Dropping `tx` rolls it back.
             return Err(fenced(agent, instance));
         }
-        for e in events {
-            sqlx::query(
-                "INSERT INTO keelrs_events (agent, instance, seq, id, dispatch, type, at, event)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        let rows = events
+            .iter()
+            .map(|e| Ok((e, signed(e.seq.get())?, signed(e.at)?)))
+            .collect::<Result<Vec<_>>>()?;
+        for chunk in rows.chunks(ROWS_PER_INSERT) {
+            QueryBuilder::new(
+                "INSERT INTO keelrs_events (agent, instance, seq, id, dispatch, type, at, event) ",
             )
-            .bind(agent)
-            .bind(instance.as_str())
-            .bind(signed(e.seq.get())?)
-            .bind(e.id.0.hyphenated())
-            .bind(e.dispatch.map(|d| uuid::Uuid::from(d).hyphenated()))
-            .bind(&e.kind)
-            .bind(signed(e.at)?)
-            .bind(&e.event)
+            .push_values(chunk, |mut row, &(e, seq, at)| {
+                row.push_bind(agent)
+                    .push_bind(instance.as_str())
+                    .push_bind(seq)
+                    .push_bind(e.id.0.hyphenated())
+                    .push_bind(e.dispatch.map(|d| uuid::Uuid::from(d).hyphenated()))
+                    .push_bind(&e.kind)
+                    .push_bind(at)
+                    .push_bind(&e.event);
+            })
+            .build()
             .execute(&mut *tx)
             .await
             .map_err(failed)?;
@@ -190,6 +197,9 @@ impl StoreBackend for Sqlite {
         tx.commit().await.map_err(failed)
     }
 }
+
+/// Events per `INSERT`: 8 binds each, under SQLite's 32766 binds per statement.
+const ROWS_PER_INSERT: usize = 4000;
 
 /// `n` as SQLite's INTEGER for a bind (sqlx decodes a `u64` but cannot
 /// encode one); a value past `i64::MAX` fails the store.
