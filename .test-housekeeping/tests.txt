@@ -92,6 +92,9 @@ it::skills::a_multi_line_description_is_one_catalog_line
 it::skills::activate_skill_is_declared_with_skills_and_read_skill_resource_with_files
 it::skills::an_embedded_skill_may_hold_templates_named_like_secrets
 it::skills::the_catalog_follows_the_instructions_in_use_skill_order
+it::store::events_survive_the_store
+it::store::the_sqlite_store_keeps_the_contract
+it::store::two_stores_on_one_file_share_the_lease
 it::structured::a_nullable_object_result_can_be_null_or_an_object
 it::structured::a_nullable_scalar_result_can_settle_as_null
 it::structured::a_plain_run_has_no_footer_and_no_finish_structured
@@ -191,5 +194,5 @@ keelrs::skills::tests::a_single_line_wider_than_50_kb_is_cut
 keelrs::skills::tests::a_wide_resource_stops_at_50_kb
 keelrs::skills::tests::activating_a_skill_returns_its_instructions_and_lists_its_resources_if_any
 keelrs::skills::tests::an_embedded_skill_lists_and_reads_the_files_in_its_folder
-keelrs::store::testing::tests::a_backend_that_grants_a_held_lease_breaks_the_contract
+keelrs::store::testing::tests::a_backend_that_grants_a_held_lease_breaks_the_contract - should panic
 keelrs::store::testing::tests::the_in_memory_store_keeps_the_contract
