@@ -39,6 +39,18 @@ Tests follow the design, never shape it.
 - **Restating tests**: two tests that cover one behaviour, a test that restates the code, or a test of a setter or a derive. Fix: keep the one at the agreed seam that reaches the behaviour.
 - New tests sit where their siblings do: `keelrs/tests/it/` for behaviour through the public API, `#[cfg(test)]` in the module only for a `pub(crate)` seam the user agreed.
 
+## Serialized shapes
+
+Every type that serde writes to a store or a public shape follows [ADR 0010](docs/adr/0010-one-json-style-for-serialized-shapes.md). Flag a break that its ticket or an ADR does not give a reason for:
+
+- **A.** A name that is not snake_case, or a serde enum without an explicit `rename_all = "snake_case"`.
+- **B.** An optional field (`Option`, `bool`, list) without `skip_serializing_if`, or a struct with skipped fields and no `#[serde(default)]`.
+- **C.** JSON cleaned after serde where it holds foreign data.
+- **D.** An enum in serde's external form, with no tag key.
+- **E.** A payload that can be `null`.
+- **F.** An id that is not a transparent newtype.
+- **G.** A third-party type serialized directly into a stored or public shape.
+
 ## Metrics
 
 The PR reports the `AGENTS.md` success metrics before and after. Flag a result that moves away from the ticket's target, such as more lines where the ticket expects fewer, or more `pub` items than its sketch.
