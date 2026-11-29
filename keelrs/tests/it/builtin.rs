@@ -156,7 +156,7 @@ async fn a_turn_in_another_sandbox_forgets_what_the_builtins_read() {
     *switch.lock() = (first, false);
     let edited = go(&instance, &model).await;
     assert!(
-        edited.starts_with("error:`old_text` was not found"),
+        edited.starts_with("error:`old_text` was not found") && !edited.contains(STALE),
         "{edited}"
     );
 }

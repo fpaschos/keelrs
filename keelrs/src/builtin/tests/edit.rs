@@ -245,6 +245,14 @@ async fn edit_of_text_changed_since_it_was_read_asks_for_a_new_read() {
             .await,
         "Err: `old_text` was not found, not even ignoring trailing whitespace: `src/lib.rs` changed since it was last read, so read it again and copy `old_text` from what it holds now. `src/lib.rs` was not changed; fix the edit and send it again."
     );
+    // A file never read is not taken as changed by the read of another.
+    fx.put("b.txt", "b\n");
+    let missed = fx.edit("b.txt", &[("absent", "x", false)]).await;
+    assert!(
+        missed.starts_with("Err: `old_text` was not found")
+            && !missed.contains("since it was last read"),
+        "{missed}"
+    );
 }
 
 #[tokio::test]

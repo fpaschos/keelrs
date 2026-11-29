@@ -54,6 +54,25 @@ async fn write_if_writes_over_what_was_seen_and_refuses_a_stale_hash() {
         .unwrap();
     assert_eq!(stale.map(|now| now.bytes), Some(b"two".to_vec()));
     assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"two");
+    // The hash is SHA-256 as lowercase hex.
+    assert_eq!(
+        ContentHash::of(b"").as_str(),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+}
+
+#[tokio::test]
+async fn a_closed_sandbox_fails_on_every_clone() {
+    let dir = temp_dir();
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    let sb = open(&dir).await;
+    let clone = sb.clone();
+    sb.close().await.unwrap();
+    let read = clone.read("a.txt", 16).await;
+    assert!(
+        matches!(read, Err(Error::Sandbox(SandboxError::Died { .. }))),
+        "{read:?}"
+    );
 }
 
 #[tokio::test]

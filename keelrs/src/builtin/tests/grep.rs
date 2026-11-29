@@ -106,6 +106,24 @@ src/lib.rs-9- pub fn thrice(x: i32) -> i32 {
 src/lib.rs:10:     x * 3
 src/lib.rs-11- }"
     );
+    // Groups that overlap or touch are one group.
+    fx.put("overlap.txt", "a\nhit\nhit\nb\n")
+        .put("touch.txt", "a\nhit\nb\nc\nhit\nd\n");
+    for (path, found) in [
+        (
+            "overlap.txt",
+            "overlap.txt-1- a\noverlap.txt:2: hit\noverlap.txt:3: hit\noverlap.txt-4- b",
+        ),
+        (
+            "touch.txt",
+            "touch.txt-1- a\ntouch.txt:2: hit\ntouch.txt-3- b\ntouch.txt-4- c\ntouch.txt:5: hit\ntouch.txt-6- d",
+        ),
+    ] {
+        assert_eq!(
+            fx.grep("hit", json!({"context": 1, "path": path})).await,
+            found
+        );
+    }
 }
 
 #[tokio::test]
@@ -152,6 +170,19 @@ async fn grep_stops_at_100_matches_and_cuts_lines_at_500_characters() {
     let lines: Vec<&str> = found.lines().collect();
     assert_eq!(lines.len(), 101);
     assert_eq!(lines[0], format!("many.txt:1: {}", &wide[..500]));
+    assert_eq!(
+        lines[100],
+        "[showing the first 100 matches; narrow your search]"
+    );
+    // The 100 count across files: the second file is cut at its 40th match.
+    let fx = Fixture::new().await;
+    fx.put("a.txt", &"hit\n".repeat(60))
+        .put("b.txt", &"hit\n".repeat(60));
+    let found = fx.grep("hit", json!({})).await;
+    let lines: Vec<&str> = found.lines().collect();
+    assert_eq!(lines.len(), 101);
+    assert_eq!(lines[59], "a.txt:60: hit");
+    assert_eq!(lines[99], "b.txt:40: hit");
     assert_eq!(
         lines[100],
         "[showing the first 100 matches; narrow your search]"

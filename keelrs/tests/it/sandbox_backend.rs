@@ -100,6 +100,8 @@ async fn a_backend_of_our_own_gets_write_if_and_read_files_by_default() {
         .await
         .unwrap();
     assert_eq!(files, vec![Some(b"two".to_vec()), None]);
+    // A file over the limit is `None`, not cut.
+    assert_eq!(sb.read_files(&["a.txt"], 2).await.unwrap(), vec![None]);
 }
 
 #[tokio::test]

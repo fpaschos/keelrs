@@ -70,4 +70,40 @@ exclude_re = [
   '^keelrs/src/sandbox/local\.rs:497:36: delete - in exit_of$',
   # Equivalent: the body is already `LocalBuilder::default()`.
   '^keelrs/src/sandbox/local\.rs:58:5: replace local -> LocalBuilder with Default::default\(\)$',
+  # Not worth pinning: the boundary of the 100-match cap; a false note only at exactly 100 matches.
+  '^keelrs/src/builtin/grep\.rs:132:31: replace > with >= in grep$',
+  # Equivalent: `last` past the final line only bounds a `.take()` over the file's lines, and later hits merge either way.
+  '^keelrs/src/builtin/grep\.rs:140:64: replace - with \+ in grep$',
+  # Equivalent: `last` past the final line only bounds a `.take()` over the file's lines, and later hits merge either way.
+  '^keelrs/src/builtin/grep\.rs:140:64: replace - with / in grep$',
+  # Equivalent: the whole-text regex is only a prefilter; without it every file is searched line by line with the same output.
+  '^keelrs/src/builtin/grep\.rs:203:5: replace whole_text -> Option<Regex> with None$',
+  # Equivalent: `lone_cr` only decides whether to skip the prefilter; the output is the same.
+  '^keelrs/src/builtin/grep\.rs:219:25: replace && with \|\| in lone_cr$',
+  # Equivalent: `lone_cr` only decides whether to skip the prefilter; the output is the same.
+  '^keelrs/src/builtin/grep\.rs:219:5: replace lone_cr -> bool with true$',
+  # Not worth pinning: the boundary of the 50 KB listing cap; only a listing of exactly 51200 bytes shows it.
+  '^keelrs/src/builtin/mod\.rs:117:25: replace \+ with \* in fit$',
+  # Not worth pinning: the boundary of the 50 KB listing cap; only a listing of exactly 51200 bytes shows it.
+  '^keelrs/src/builtin/mod\.rs:117:25: replace \+ with - in fit$',
+  # Equivalent: `text_of` refuses a file by its reported size, so a limit of MAX_FILE_BYTES reads every accepted file whole.
+  '^keelrs/src/builtin/mod\.rs:147:45: replace \+ with \* in read_text$',
+  # Not worth pinning: the boundary of the 16 MiB cap; only a file of exactly 16 MiB shows it.
+  '^keelrs/src/builtin/mod\.rs:147:45: replace \+ with - in read_text$',
+  # Not worth pinning: the boundary of the 16 MiB cap; only a file of exactly 16 MiB shows it.
+  '^keelrs/src/builtin/mod\.rs:156:22: replace > with >= in text_of$',
+  # Equivalent: no built-in makes a `ToolErrorKind::Timeout` error; bash reports its timeout as text.
+  '^keelrs/src/builtin/mod\.rs:88:13: delete match arm ToolErrorKind::Timeout in <impl From<ToolExecutionError> for Failed>::from$',
+  # Not worth pinning: only the line count in the reply over a file larger than 16 MiB changes.
+  '^keelrs/src/builtin/write\.rs:43:36: replace match guard size <= MAX_FILE_BYTES with true in write$',
+  # Not worth pinning: the guard still drops with its field; only the private `FileLocks` map keeps a stale entry.
+  '^keelrs/src/sandbox/lock\.rs:55:9: replace <impl Drop for Entry>::drop with \(\)$',
+  # Equivalent: `at * 1` starts the tail at the newline, which `trim_start` removes.
+  '^keelrs/src/sandbox/mod\.rs:174:73: replace \+ with \* in reason$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/sandbox/mod\.rs:605:9: replace <impl fmt::Debug for Sandbox>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: `RULES_LIMIT` is a tuning constant for ignore files read.
+  '^keelrs/src/sandbox/mod\.rs:70:31: replace \* with \+$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/sandbox/path\.rs:67:9: replace <impl fmt::Debug for SandboxPath>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
 ]

@@ -46,6 +46,7 @@ it::locks::a_users_locked_tool_and_a_builtin_on_one_file_both_land
 it::locks::a_work_dir_and_its_sandbox_lock_the_same_file
 it::locks::an_edit_beside_a_move_of_its_file_lands_before_it_or_finds_it_gone
 it::locks::two_edits_of_one_file_from_the_same_read_both_land
+it::sandbox::a_closed_sandbox_fails_on_every_clone
 it::sandbox::a_dangling_link_leads_where_it_points_and_out_is_refused
 it::sandbox::a_gitignore_starting_with_a_byte_order_mark_keeps_its_first_rule
 it::sandbox::a_path_out_of_the_work_dir_is_refused
@@ -72,6 +73,7 @@ it::sandbox_exec::git_terminal_prompt_defaults_off_and_the_builder_overrides_it
 it::sandbox_exec::merge_stderr_keeps_both_streams_in_order_on_stdout
 it::sandbox_exec::run_keeps_the_last_64_mib_of_a_larger_output_without_slowing_down
 it::sandbox_exec::wait_discards_unread_output_instead_of_blocking_the_command
+it::sandbox_lock::a_file_released_to_a_waiter_stays_held_from_a_third_locker
 it::sandbox_lock::a_lock_names_its_files_canonical_in_the_order_given
 it::sandbox_lock::a_lock_out_of_the_work_dir_is_refused_and_holds_nothing
 it::sandbox_lock::a_locked_file_waits_for_its_holder_on_every_clone

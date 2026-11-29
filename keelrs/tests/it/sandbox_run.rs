@@ -45,6 +45,11 @@ async fn a_failing_command_gives_its_exit_and_the_tail_of_stderr_else_stdout() {
             ExecRequest::argv(["false"]),
             "`false` ended with exit code 1",
         ),
+        // Of more lines, the last 5.
+        (
+            ExecRequest::shell("seq 1 6 >&2; exit 1"),
+            "`seq 1 6 >&2; exit 1` ended with exit code 1: 2\n3\n4\n5\n6",
+        ),
     ] {
         assert_eq!(sb.run(request).await.unwrap_err().to_string(), says);
     }
