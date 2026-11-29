@@ -4,7 +4,7 @@ The skill names no language and no tool. Each repo supplies an **adapter**, `doc
 
 ## Items
 
-1. **Run**: the commands for a full mutation run and a diff run (mutants in lines changed since a base commit). Both must record, for each caught mutant, *every* failing test, not just the first: turn fail-fast off, or use the tool's full-matrix mode.
+1. **Run**: the commands for a full mutation run, a diff run (mutants in lines changed since a base commit), and a file run (every mutant in a list of source files, for a refresh), plus the **source paths** a refresh watches. All three must record, for each caught mutant, *every* failing test, not just the first: turn fail-fast off, or use the tool's full-matrix mode.
 2. **Parser**: a repo script that turns the tool's output into `matrix.jsonl` and `tests.txt` (formats below).
 3. **Guard**: a repo script that takes a mutant list (one name per line, as `matrix.jsonl` names them), runs the tool on those mutants only, and exits 0 when every one is caught. With a one-line list it proves a single new test.
 4. **Test locator**: the rule from a test name to its file.

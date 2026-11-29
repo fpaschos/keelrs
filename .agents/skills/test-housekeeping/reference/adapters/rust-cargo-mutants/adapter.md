@@ -18,6 +18,7 @@ Tested on a crate with unit tests in `src/` and integration tests in `tests/it/`
 1. **Run**
    - Full: `cargo mutants -p <crate> -j <jobs> -o target/mutants-full -- --lib --tests --no-fail-fast` (about <time>). Output: `target/mutants-full/mutants.out`.
    - Diff: `git diff <base>... > target/housekeeping.diff`, then `cargo mutants -p <crate> -j <jobs> -o target/mutants-diff --in-diff target/housekeeping.diff -- --lib --tests --no-fail-fast`. Output: `target/mutants-diff/mutants.out`.
+   - File: `cargo mutants -p <crate> -j <jobs> -o target/mutants-refresh --file <path> [--file <path> ...] -- --lib --tests --no-fail-fast`, one `--file` per listed file that still exists. Output: `target/mutants-refresh/mutants.out`. Source paths: `<crate dir>/src`.
 2. **Parser**: `scripts/mutants-to-matrix.sh <mutants.out> <out dir>`.
 3. **Guard**: `scripts/mutants-guard.sh <mutants.txt> [out dir]`.
 4. **Test locator**: `<crate>::a::b::c` is fn `c` under `src/a/b.rs`, `src/a/b/mod.rs` or `src/a/b/tests.rs`; `it::m::f` is fn `f` in `tests/it/m.rs`.

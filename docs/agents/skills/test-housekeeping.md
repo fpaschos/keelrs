@@ -5,6 +5,7 @@ The adapter for the `test-housekeeping` skill (see its `reference/adapter-contra
 1. **Run**
    - Full: `cargo mutants -p keelrs -j 3 -o target/mutants-full -- --lib --tests --no-fail-fast` (about 1 hour for ~980 mutants). Output: `target/mutants-full/mutants.out`.
    - Diff: `git diff $(git merge-base main HEAD) > target/housekeeping.diff`, then `cargo mutants -p keelrs -j 3 -o target/mutants-diff --in-diff target/housekeeping.diff -- --lib --tests --no-fail-fast`. Output: `target/mutants-diff/mutants.out`.
+   - File: `cargo mutants -p keelrs -j 3 -o target/mutants-refresh $(grep -v '^$' <list> | while read -r f; do [ -e "$f" ] && printf -- '--file %s ' "$f"; done) -- --lib --tests --no-fail-fast`. Output: `target/mutants-refresh/mutants.out`. Source paths: `keelrs/src`.
    - Run a mutation run in the background; it outlasts a foreground command.
 2. **Parser**: `scripts/mutants-to-matrix.sh <mutants.out> <out dir>`.
 3. **Guard**: `scripts/mutants-guard.sh <mutants.txt> [out dir]` (`-j 2`; ~100 mutants take about 10 minutes).

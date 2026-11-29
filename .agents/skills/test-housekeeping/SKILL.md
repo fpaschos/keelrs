@@ -1,8 +1,8 @@
 ---
 name: test-housekeeping
-description: Prune redundant tests and strengthen weak ones, judged by a mutation-testing kill matrix. Run from time to time on the whole suite, or on a branch's diff.
+description: Prune redundant tests and strengthen weak ones, judged by a mutation-testing kill matrix. Run on a branch's diff while developing, refresh the matrix after a merge, and run on the whole suite from time to time.
 disable-model-invocation: true
-argument-hint: "full | diff [base]"
+argument-hint: "full | diff [base] | refresh"
 ---
 
 # Test housekeeping
@@ -26,11 +26,14 @@ If the adapter file is missing, read [`reference/setup.md`](reference/setup.md) 
 Take the mode from the argument; ask when it is missing.
 
 - `full`: prune (steps 2–6), then strengthen (step 7).
-- `diff [base]`: strengthen only (step 7), on the mutants in lines changed since `base`, by default the merge-base with the adapter's default branch.
+- `diff [base]`: strengthen only (step 7), on the mutants in lines changed since `base`, by default the merge-base with the adapter's default branch. The matrix files stay as they are: the branch commits tests and exclusions only.
+- `refresh`: bring the matrix up to `HEAD` on the default branch without a full run (step 2, Refresh), commit it, and stop.
+
+The cycle: `diff` on a branch before its PR, `refresh` on the default branch after each merge, `full` when `unknown_tests` has grown or before a prune. Only `full` learns every kill set, so only `full` prunes.
 
 ## 2. Measure
 
-If `<dir>/matrix.jsonl` exists, tell the user its `full_run_commit`, how many commits it is behind `HEAD`, and how many `unknown_tests` it carries. When it is behind, offer a fresh full run with its time (adapter *Run*); the user decides.
+If `<dir>/matrix.jsonl` exists, tell the user its `commit` and `full_run_commit`, how many commits each is behind `HEAD`, and how many `unknown_tests` it carries. When `commit` is behind, offer a **refresh** (minutes, in proportion to the changed files) or a fresh **full run** with its time (adapter *Run*); the user decides. A refresh is exact for outcomes, but new tests' kill sets stay unknown outside the changed files: before a prune with many `unknown_tests`, recommend the full run.
 
 A fresh run: adapter *Run* in the background, adapter *Parser* into `<dir>`, then write the meta file and drop kept lines for tests that no longer exist:
 
@@ -39,6 +42,29 @@ jq -n --arg c "$(git rev-parse --short HEAD)" --arg d "$(date +%F)" --arg t "<to
   '{commit: $c, date: $d, tool: $t, full_run_commit: $c, unknown_tests: []}' > <dir>/meta.json
 jq -c --rawfile t <dir>/tests.txt 'select(.test as $n | $t | split("\n") | index($n))' <dir>/kept.jsonl > kept.new && mv kept.new <dir>/kept.jsonl
 ```
+
+### Refresh
+
+A refresh reruns every mutant of each source file changed since the matrix's `commit`: whole files, since a mutant's name holds its line and an edit above it renames it. List the changed files, deleted ones included:
+
+```sh
+git diff --name-only <meta commit> HEAD -- <adapter source paths> > <scratch>/changed.txt
+```
+
+When the list is empty, set `commit` to `HEAD` and stop. Otherwise adapter *Run* (file) on the files that still exist, in the background, then adapter *Parser* into `<scratch>/refresh`. Swap the changed files' lines and take the new test list:
+
+```sh
+jq -c --rawfile f <scratch>/changed.txt '($f | split("\n") | map(select(. != ""))) as $c
+  | select(.mutant | split(":")[0] | IN($c[]) | not)' <dir>/matrix.jsonl \
+  | cat - <scratch>/refresh/matrix.jsonl | jq -sc 'sort_by(.mutant)[]' > m.new && mv m.new <dir>/matrix.jsonl
+jq --arg c "$(git rev-parse --short HEAD)" --rawfile old <dir>/tests.txt --rawfile now <scratch>/refresh/tests.txt \
+  '(($old | split("\n")) - [""]) as $o | (($now | split("\n")) - [""]) as $n
+   | .commit = $c | .unknown_tests = ([.unknown_tests[] | select(IN($n[]))] + ($n - $o) | unique)' \
+  <dir>/meta.json > j.new && mv j.new <dir>/meta.json
+cp <scratch>/refresh/tests.txt <dir>/tests.txt
+```
+
+Tests new since the last run join `unknown_tests`; tests that no longer exist leave it. Drop the kept lines of tests that no longer exist, as after a full run. `full_run_commit` stays: it marks the last run that knew every kill set.
 
 Done when the matrix files describe the current suite, or the user accepted the stale matrix.
 
@@ -120,7 +146,7 @@ A **drafter subagent** gives one batch its verdicts. Start each with a fresh con
    - **Slow**: one red-green cycle per gap with the `tdd` skill; red is the test failing with its mutant applied. When no `tdd` skill is installed, tell the user, follow `good-tests.md`, and skip the choice.
 5. **Prove.** Adapter *Guard* on the approved gaps' mutants must report every one caught. A list can match a few more mutants than it names; that is harmless. When one survives, fix its test and guard again.
 6. **Exclude.** After the test edits, write each approved exclusion to adapter *Exclusions*, with its verdict and reason. Test edits can move mutant lines, so take each name from adapter *List*. Then run *List* again: its count must drop by exactly the number of exclusions.
-7. **Record.** Step 6's matrix update, with the old names of renamed tests as removed, and new and changed tests as added. The repo's checks pass; commit, the repo's way. Close the batch with the summary table from the report format, then the next batch.
+7. **Record.** In `full` mode, step 6's matrix update, with the old names of renamed tests as removed, and new and changed tests as added; in `diff` mode the matrix stays, and the next refresh records them. The repo's checks pass; commit, the repo's way. Close the batch with the summary table from the report format, then the next batch.
 
 Done when every missed mutant in scope has a checked verdict, every approved gap has a proven test, and every exclusion carries its reason.
 
