@@ -12,6 +12,10 @@ async fn bash_runs_in_the_work_dir_merges_stderr_in_order_and_says_how_it_ended(
         fx.bash("echo out; echo err >&2; echo again", None).await,
         "out\nerr\nagain\n[exit code 0]"
     );
+    assert_eq!(
+        fx.bash("printf partial", None).await,
+        "partial\n[exit code 0]"
+    );
 }
 
 #[tokio::test]
@@ -79,6 +83,12 @@ async fn bash_drops_terminal_escape_sequences() {
         .await,
         "red and link\n[exit code 0]"
     );
+    // A title ended by `ESC \`, and a charset choice: `ESC (`, then one final character.
+    assert_eq!(
+        fx.bash("printf '\\033]0;title\\033\\\\after \\033(Bplain\\n'", None)
+            .await,
+        "after plain\n[exit code 0]"
+    );
 }
 
 #[tokio::test]
@@ -102,10 +112,23 @@ const SILENT: &str = ". It printed nothing: a program whose output is not a term
 #[tokio::test]
 async fn bash_names_the_signal_that_ended_a_command_and_what_likely_sent_it() {
     let fx = Fixture::new().await;
-    assert_eq!(
-        fx.bash("echo before; kill -TERM $$", None).await,
-        "before\n[ended by SIGTERM (signal 15): something on this machine asked it to stop]"
-    );
+    for (signal, ended) in [
+        (
+            "TERM",
+            "[ended by SIGTERM (signal 15): something on this machine asked it to stop]",
+        ),
+        (
+            "KILL",
+            "[ended by SIGKILL (signal 9): something on this machine killed it, \
+             such as the out-of-memory killer or a `kill`]",
+        ),
+    ] {
+        assert_eq!(
+            fx.bash(&format!("echo before; kill -{signal} $$"), None)
+                .await,
+            format!("before\n{ended}")
+        );
+    }
 }
 
 #[test]

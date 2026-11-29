@@ -21,6 +21,22 @@ async fn a_written_file_reads_back_from_a_relative_path() {
 }
 
 #[tokio::test]
+async fn remove_takes_an_empty_folder_and_a_full_one_only_when_recursive() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(dir.join("empty")).unwrap();
+    std::fs::create_dir_all(dir.join("full")).unwrap();
+    std::fs::write(dir.join("full/a.txt"), "a").unwrap();
+    let sb = open(&dir).await;
+
+    sb.remove("empty", false).await.unwrap();
+    assert!(!dir.join("empty").exists());
+    assert!(sb.remove("full", false).await.is_err());
+    assert!(dir.join("full/a.txt").exists());
+    sb.remove("full", true).await.unwrap();
+    assert!(!dir.join("full").exists());
+}
+
+#[tokio::test]
 async fn write_if_writes_over_what_was_seen_and_refuses_a_stale_hash() {
     let dir = temp_dir();
     let sb = open(&dir).await;

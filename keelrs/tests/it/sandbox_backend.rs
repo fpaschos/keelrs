@@ -114,6 +114,19 @@ async fn a_backend_refusing_an_operation_reaches_the_caller_as_unsupported() {
     ));
 }
 
+#[test]
+fn an_execution_dropped_before_it_ends_is_killed() {
+    let killed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::clone(&killed);
+    let execution = Execution::new(
+        futures::stream::empty(),
+        std::future::pending::<Result<keelrs::sandbox::Exit>>(),
+        move || flag.store(true, std::sync::atomic::Ordering::SeqCst),
+    );
+    drop(execution);
+    assert!(killed.load(std::sync::atomic::Ordering::SeqCst));
+}
+
 /// The backend calls a sandbox made, by name.
 type Calls = Arc<Mutex<HashMap<&'static str, usize>>>;
 

@@ -76,6 +76,17 @@ async fn a_command_sees_the_allowlist_with_the_builder_changes_but_not_the_host(
         .await
         .unwrap();
     assert_eq!(ran.stdout, "|yes|path|unset\n");
+    // Without the builder changes, `HOME` passes the allowlist.
+    let home = std::env::var("HOME").unwrap();
+    let ran = open(&dir)
+        .await
+        .exec(ExecRequest::shell("echo \"$HOME\""))
+        .await
+        .unwrap()
+        .run()
+        .await
+        .unwrap();
+    assert_eq!(ran.stdout, format!("{home}\n"));
 }
 
 #[tokio::test]
@@ -258,19 +269,28 @@ async fn a_timeout_stops_a_group_member_that_ignores_sigterm() {
 }
 
 #[tokio::test]
-async fn a_long_line_is_split_between_characters() {
+async fn a_long_line_is_split_between_characters_and_a_bad_byte_shows_as_u_fffd() {
     let dir = temp_dir();
     let sb = open(&dir).await;
-    let ran = sb
-        .exec(ExecRequest::shell(
+    for (line, stdout) in [
+        (
             "perl -CO -e 'print \"a\", \"\\x{e9}\" x 100000'",
-        ))
-        .await
-        .unwrap()
-        .run()
-        .await
-        .unwrap();
-    assert_eq!(ran.stdout, format!("a{}", "\u{e9}".repeat(100_000)));
+            format!("a{}", "\u{e9}".repeat(100_000)),
+        ),
+        // An invalid byte inside a line.
+        ("printf 'a\\377b\\n'", "a\u{fffd}b\n".to_owned()),
+        // Output that ends inside a character.
+        ("printf 'a\\342\\202'", "a\u{fffd}".to_owned()),
+    ] {
+        let ran = sb
+            .exec(ExecRequest::shell(line))
+            .await
+            .unwrap()
+            .run()
+            .await
+            .unwrap();
+        assert_eq!(ran.stdout, stdout, "{line}");
+    }
 }
 
 #[tokio::test]
