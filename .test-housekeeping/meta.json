@@ -1,0 +1,7 @@
+{
+  "commit": "ca12407",
+  "date": "2026-11-29",
+  "tool": "cargo-mutants 27.1.0",
+  "full_run_commit": "ca12407",
+  "unknown_tests": []
+}
