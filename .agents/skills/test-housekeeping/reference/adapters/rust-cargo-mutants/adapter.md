@@ -8,7 +8,7 @@ Tested on a crate with unit tests in `src/` and integration tests in `tests/it/`
 - `-- --lib --tests` leaves doc tests out: they are never candidates, and the run is faster.
 - A full run of ~1000 mutants took about an hour at `-j 3`. Endpoint security software that scans each new binary can halve that; keep `-j` low on such machines.
 - Each test name carries its target: unit tests the crate name (`<crate>::`), an integration-test binary its file name (`it::`).
-- cargo-mutants skips `#[cfg(test)]` code, so editing test modules in `src/` never shifts mutant names.
+- cargo-mutants skips `#[cfg(test)]` code, so editing test modules in `src/` never shifts mutant names. Test support compiled without `#[cfg(test)]` (a `testing` feature) is mutated, and editing it does shift them.
 
 ## Template: `docs/agents/skills/test-housekeeping.md`
 
@@ -23,7 +23,8 @@ Tested on a crate with unit tests in `src/` and integration tests in `tests/it/`
 4. **Test locator**: `<crate>::a::b::c` is fn `c` under `src/a/b.rs`, `src/a/b/mod.rs` or `src/a/b/tests.rs`; `it::m::f` is fn `f` in `tests/it/m.rs`.
 5. **Variables**: `INTERNAL_RE='^<crate>::'`, `MAX_KILLERS=<about 5% of the test count>`.
 6. **Exclusions**: `.cargo/mutants.toml`, `exclude_re = [...]`: one anchored regex per mutant, with a `#` comment above it giving the verdict and reason.
-7. **Limits**: at most `-j <jobs>`; doc tests left out with `--lib --tests`.
+7. **Limits**: at most `-j <jobs>`; doc tests left out with `--lib --tests`; a guard takes about <time> per mutant.
+8. **List**: `cargo mutants -p <crate> --list`.
 
-Matrix dir: `.test-housekeeping/`. Default branch: `<main>`.
+Matrix dir: `.test-housekeeping/`. Scratch dir: `target/test-housekeeping/`. Default branch: `<main>`.
 ```

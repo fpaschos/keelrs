@@ -30,8 +30,15 @@ Present the proposed adapter, item by item, with your recommendation first. Wait
 
 - `docs/agents/skills/test-housekeeping.md`: the adapter.
 - The parser and the guard as scripts in the repo (for example under `scripts/`), so later runs run them instead of writing them again.
-- The matrix dir, and the mutation tool's output dir in the repo's ignore file.
+- The matrix dir, created and committed (`adapter-contract.md`, Files); the mutation tool's output dir and the scratch dir in the repo's ignore file.
 
 ## 4. Prove
 
-Run the tool on one small source file, parse the output, and check the result against the contract: every caught mutant has a non-empty `killed_by`, test names match `tests.txt`, and the guard, given two of those mutants, exits 0. Fix the parser until it does. Then go back to the skill's steps.
+Run the tool on one small source file, parse the output, and check the result against the contract. Fix the adapter until every check holds:
+
+- every caught mutant has a non-empty `killed_by`, and test names match `tests.txt`;
+- the guard, given two of those mutants, exits 0; record its time per mutant in *Limits*;
+- *List* names the same mutants the run did;
+- one exclusion, written as *Exclusions* says, drops the *List* count by exactly 1; then remove it.
+
+Then go back to the skill's steps.

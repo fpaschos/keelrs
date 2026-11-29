@@ -12,6 +12,7 @@ The adapter for the `test-housekeeping` skill (see its `reference/adapter-contra
 5. **Variables**: `INTERNAL_RE='^keelrs::'`, `MAX_KILLERS=10`.
 6. **Exclusions**: `.cargo/mutants.toml` (create it on the first exclusion), `exclude_re = [...]`: one anchored regex per mutant, with a `#` comment above it giving the verdict and reason.
 7. **Limits**: at most `-j 3`: this machine runs endpoint security that scans every new test binary, so more jobs only queue. Doc tests are left out with `--lib --tests`.
+8. **List**: `cargo mutants -p keelrs --list` (no build; 903 mutants after the first strengthen run's 76 exclusions).
 
 Matrix dir: `.test-housekeeping/`. Default branch: `main`. Scratch files (candidates, verdicts, reports, guard lists) go in `target/test-housekeeping/`.
 

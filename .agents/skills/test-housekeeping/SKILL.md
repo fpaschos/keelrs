@@ -13,8 +13,9 @@ For the whole run:
 
 - Change test code only. When a step needs a production change (a new seam, a derive), stop and report it.
 - Every test change waits for the user's approval, given by number.
-- `$SKILL` is this skill's folder. Run the scripts in `$SKILL/scripts/` as they are; the agent's own writing in a run is the verdicts and the test edits.
+- `$SKILL` is this skill's folder. Run `$SKILL/scripts/find-candidates.sh` as it is; the agent's own writing in a run is the verdicts, the reports and the test edits.
 - Scratch files (candidates, verdicts, reports, lists) go in the adapter's scratch dir; `<dir>` below is the adapter's matrix dir.
+- Run every mutation run and guard in the harness's background mode, so you are told when it ends.
 
 ## 0. Adapter
 
@@ -49,20 +50,19 @@ INTERNAL_RE=<adapter> MAX_KILLERS=<adapter> KEPT=<dir>/kept.jsonl \
   $SKILL/scripts/find-candidates.sh <dir>/matrix.jsonl <dir>/tests.txt <scratch>/unknown.txt > <scratch>/candidates.json
 ```
 
-Show the summary and plan the batches: `zero` and `equal` first, then `subsumed`, then `review`. Done when the user has seen each batch's size.
+Show the summary and plan the batches: `zero` and `equal` first, then `subsumed`, then `review`. Number them on from the highest `batch` in `<dir>/kept.jsonl`. Done when the user has seen each batch's size.
 
 ## 4. Review a batch
 
-For every candidate in the batch, read the candidate, its closest subsumers or twins, and the production code at its mutants (adapter *Test locator*). Judge it by `good-tests.md` and write its verdict line to `<scratch>/batch<n>-verdicts.jsonl` ([`reference/report-format.md`](reference/report-format.md) gives the format). A batch of more than about 20 can be split by module across subagents, each given `good-tests.md`, the format and its candidate names; then check every `delete` and `merge` yourself against the code.
+For every candidate in the batch, read the candidate, its closest subsumers or twins, and the production code at its mutants (adapter *Test locator*). Judge it by `good-tests.md` and write its verdict line to `<scratch>/batch<n>-verdicts.jsonl` ([`reference/report-format.md`](reference/report-format.md) gives the format).
 
-Render both reports and paste the chat one:
+A batch of more than about 20 goes to **reviewer subagents**, one per module slice. Start each with a fresh context window, in the background, and brief it only with context pointers: its candidate names, `<scratch>/candidates.json`, `good-tests.md` "Judging a candidate", and `report-format.md` "Verdicts file". Each reviewer subagent writes one verdict line per candidate to `<scratch>/batch<n>-<slice>-verdicts.jsonl`, changes no other file, and replies with its counts; join the slices into `<scratch>/batch<n>-verdicts.jsonl`.
 
-```sh
-$SKILL/scripts/render-report.sh <scratch>/candidates.json <scratch>/batch<n>-verdicts.jsonl "Batch <n>: <rule> candidates" file > <scratch>/batch<n>-report.md
-$SKILL/scripts/render-report.sh <scratch>/candidates.json <scratch>/batch<n>-verdicts.jsonl "Batch <n>: <rule> candidates" chat
-```
+Every `delete` and `merge` then goes to a **challenger subagent**, a skeptic: it holds the verdict wrong until both test bodies prove it right. Start it with a fresh context window and brief it with the candidate's and the target's names only, never the verdict or its reason. It reads both bodies line by line, with the setup and helpers each calls, and lists everything the candidate checks that the target does not: each assertion, exact string, input, setup difference and code path. An empty list confirms the verdict; any item turns it to `keep`, unless you move that check into the target.
 
-Done when every candidate in the batch has a verdict line, you checked every `delete` and `merge` against the code, and the user has the numbered report.
+Write the report exactly as [`reference/report-format.md`](reference/report-format.md) shows the prune report, save it to `<scratch>/batch<n>-report.md`, and paste it.
+
+Done when every candidate in the batch has a verdict line, a challenger subagent answered for every `delete` and `merge`, and the user has the numbered report.
 
 ## 5. Apply and guard
 
@@ -74,7 +74,9 @@ Write `<scratch>/batch<n>-removed.txt` (deleted tests, and the old names of merg
 2. Every mutant a removed test caught is still caught:
 
    ```sh
-   $SKILL/scripts/guard-mutants.sh <dir>/matrix.jsonl <scratch>/batch<n>-removed.txt > <scratch>/guard<n>.txt
+   jq -r --rawfile r <scratch>/batch<n>-removed.txt '($r | split("\n") | map(select(. != ""))) as $gone
+     | select(.outcome == "caught" and any(.killed_by[]; IN($gone[]))) | .mutant' \
+     <dir>/matrix.jsonl | LC_ALL=C sort -u > <scratch>/guard<n>.txt
    ```
 
    then adapter *Guard* on `<scratch>/guard<n>.txt`.
@@ -83,31 +85,43 @@ When a guard mutant survives, move the assertion that caught it into a kept test
 
 ## 6. Record
 
+Drop the removed tests from the matrix and add the new ones as unknown; their kills stay unknown until the next full run:
+
 ```sh
-$SKILL/scripts/update-tests.sh <dir> <scratch>/batch<n>-removed.txt <scratch>/batch<n>-added.txt
+gone=$(jq -Rsc 'split("\n") | map(select(. != ""))' <scratch>/batch<n>-removed.txt)
+new=$(jq -Rsc 'split("\n") | map(select(. != ""))' <scratch>/batch<n>-added.txt)
+jq -c --argjson g "$gone" '.killed_by -= $g' <dir>/matrix.jsonl > m.new && mv m.new <dir>/matrix.jsonl
+jq -rn --rawfile t <dir>/tests.txt --argjson g "$gone" --argjson n "$new" \
+  '($t | split("\n") | map(select(. != ""))) - $g + $n | unique[]' > t.new && mv t.new <dir>/tests.txt
+jq --argjson g "$gone" --argjson n "$new" '.unknown_tests = ((.unknown_tests - $g) + $n | unique)' \
+  <dir>/meta.json > j.new && mv j.new <dir>/meta.json
 jq -c 'select(.verdict == "keep") | {test, batch: <n>, tag, why}' <scratch>/batch<n>-verdicts.jsonl \
   | cat <dir>/kept.jsonl - | jq -sc 'sort_by(.test)[]' > kept.new && mv kept.new <dir>/kept.jsonl
 ```
 
 Commit the test changes and `<dir>` together, the repo's way. Then the next batch, from step 4. Done when the last batch is committed.
 
-## 7. Strengthen (draft)
+## 7. Strengthen
 
-This step has not yet run for real: follow it, and report what did not work.
+The scope is every `missed` mutant: in `full` mode from `<dir>/matrix.jsonl`, in `diff` mode from adapter *Run* (diff) and adapter *Parser* into `<scratch>`.
 
-The scope is every `missed` mutant: in `full` mode from `<dir>/matrix.jsonl`, in `diff` mode from adapter *Run* (diff) and adapter *Parser* into `<scratch>`. Group them by source file, read the code at each, and give each a verdict:
+A **drafter subagent** gives one batch its verdicts. Start each with a fresh context window, in the background, and brief it only with context pointers: its batch list, the two reference sections below, and the repo's test locations (adapter *Test locator*). Each drafter subagent:
 
-- **Gap**: callers depend on the behaviour and no test pins it.
-- **Equivalent**: the mutant cannot change observable behaviour.
-- **Not worth pinning**: observable, but pinning it would tie a test to a detail (log wording, a tuning constant).
+- reads `good-tests.md`, "Judging a missed mutant": its rules;
+- reads the code at each mutant and the tests that reach it, and changes no file but its output;
+- writes one line per mutant, in list order, to `<scratch>/s-<X>-verdicts.jsonl`, as `report-format.md`, "Verdict lines", shows;
+- replies with the count per verdict and the mutants it was unsure of.
 
-Show a numbered table (`#`, verdict, mutant, why) and take the user's numbers. Approved Equivalent and Not-worth-pinning mutants go to adapter *Exclusions*, each with its reason.
+1. **Batches.** Group the missed mutants by source file. Fill batches of about 45 with whole files, largest file first, and letter them A, B, …. Write each to `<scratch>/s-<X>.txt` and show the user the plan: letter, count, files.
+2. **Draft.** Start one **drafter subagent** per batch, all in one message.
+3. **Check.** As each drafter subagent reports, check every gap and every exclusion (overkill, equivalent, not-worth) against the code by `good-tests.md`, and correct a wrong verdict in its line.
+4. **Report**, one batch at a time, in letter order, exactly as [`reference/report-format.md`](reference/report-format.md) shows the strengthen report. Take the user's numbers and **fast** or **slow** in one answer. A gap left out of the numbers becomes overkill.
+   - **Fast**: pin each gap through the nearest existing seam, as a new assertion or table row in an existing test, or a new test beside it.
+   - **Slow**: one red-green cycle per gap with the `tdd` skill; red is the test failing with its mutant applied. When no `tdd` skill is installed, tell the user, follow `good-tests.md`, and skip the choice.
+5. **Prove.** Adapter *Guard* on the approved gaps' mutants must report every one caught. A list can match a few more mutants than it names; that is harmless. When one survives, fix its test and guard again.
+6. **Exclude.** After the test edits, write each approved exclusion to adapter *Exclusions*, with its verdict and reason. Test edits can move mutant lines, so take each name from adapter *List*. Then run *List* again: its count must drop by exactly the number of exclusions.
+7. **Record.** Step 6's matrix update, with the old names of renamed tests as removed, and new and changed tests as added. The repo's checks pass; commit, the repo's way. Close the batch with the summary table from the report format, then the next batch.
 
-For the approved Gaps, ask once per batch: **fast** or **slow**.
+Done when every missed mutant in scope has a checked verdict, every approved gap has a proven test, and every exclusion carries its reason.
 
-- **Fast**: pin each Gap through the nearest existing seam, as a new assertion or table row in an existing test, or a new test beside it.
-- **Slow**: one red-green cycle per Gap with the `tdd` skill. When no `tdd` skill is installed, tell the user it is missing, follow `good-tests.md` instead, and skip the choice.
-
-Prove every new or widened test: adapter *Guard* on a one-line list holding its mutant must report it caught. Record the new tests with `update-tests.sh` (empty removed list) and commit.
-
-Done when every missed mutant in scope has a verdict, every approved Gap has a proven test, and every exclusion carries its reason.
+Then tell the user how many `unknown_tests` the matrix now carries, and offer a fresh full run with its time (adapter *Run*), so the next prune judges the new tests too.

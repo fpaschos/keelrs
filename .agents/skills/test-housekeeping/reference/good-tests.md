@@ -37,6 +37,25 @@ Prefer keep when unsure: a wrong keep costs a few lines, a wrong delete costs a 
 
 **Zero** candidates: first find out *why* nothing is killed. Every mutant in the code it reaches may be unviable or a timeout, or the tool may not mutate that code at all (serde derives, match arms, literals). A zero test that asserts a contract stays.
 
+## Judging a missed mutant
+
+Read the code at the mutant, its callers, and the tests that reach it. Then pick one verdict:
+
+- **gap**: callers depend on the behaviour, no test pins it, and a test of it is worth its lines. Name a concrete input that makes a public-interface test fail.
+- **overkill**: observable, but a test of it costs more than it protects. Excluded, with the reason.
+- **equivalent**: no input can change observable behaviour. Say why concretely (the value is never 0 there, a later step overwrites it). Excluded.
+- **not-worth**: observable only in a detail no caller reads: a `Debug` string, a log line. Excluded.
+
+A mutant is **overkill** when its test would:
+
+- copy a table or literal from the code into a test, one row per match arm: the test pins data, not behaviour;
+- hit the exact boundary of a tuning constant (exactly 10 MiB, exactly 100 matches);
+- reach the code only through an internal or hidden helper;
+- need timing tricks, or a fake that stalls, to show the mutant;
+- test the test suite, unless the suite is public and one broken fixture catches several mutants.
+
+Most gaps are new *inputs* to a behaviour a test already covers: they become rows or assertions in that test (`widen`). A gap is a `new` test only when its behaviour has no test yet. Prefer overkill when unsure: an exclusion keeps its reason and comes back on the next full run if the code moves.
+
 ## A good test
 
 - Tests behaviour callers care about, through the public interface.

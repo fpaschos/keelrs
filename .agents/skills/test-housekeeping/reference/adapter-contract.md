@@ -13,8 +13,9 @@ The skill names no language and no tool. Each repo supplies an **adapter**, `doc
    - `MAX_KILLERS`: a mutant more than this many tests kill is setup, ignored when kill sets are compared. Start at about 5% of the test count.
 6. **Exclusions**: the file and syntax that keep a mutant out of future runs, with a comment that gives the reason.
 7. **Limits**: parallel jobs, which test kinds to leave out (doc tests, slow suites), and how long a full run takes.
+8. **List**: the command that lists every mutant the tool would run, after exclusions, one name per line, without running any. Step 7 takes exclusion names from it and checks that each exclusion removes exactly one mutant.
 
-Plus the **matrix dir** (default `.test-housekeeping/`) and the **default branch** for diff mode.
+Plus the **matrix dir** (default `.test-housekeeping/`, committed), the **scratch dir** (ignored by the repo, for candidates, verdicts, reports and lists), and the **default branch** for diff mode.
 
 ## Files
 
