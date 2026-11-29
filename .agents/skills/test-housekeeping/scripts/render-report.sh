@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Render a review batch in the shape report-format.md fixes.
+# Render a review batch in the shape reference/report-format.md fixes.
 #   usage: render-report.sh <candidates.json> <verdicts.jsonl> <title> [chat|file]
 #   candidates.json  find-candidates.sh output: the facts (kills, subsumers, twins)
 #   verdicts.jsonl   one line per reviewed test: the judgment

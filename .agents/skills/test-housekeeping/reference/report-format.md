@@ -1,13 +1,13 @@
 # Report format
 
 Never write a review report by hand. Write the judgment to a verdicts file
-and render the report with `render-report.sh`. The facts (kills, subsumers,
+and render the report with `scripts/render-report.sh`. The facts (kills, subsumers,
 twins) come from `candidates.json`, the judgment from the verdicts file, so
 the same two files always give the same report.
 
 ```sh
-render-report.sh candidates.json verdicts.jsonl "Batch <n>: <rule> candidates" chat   # paste in chat
-render-report.sh candidates.json verdicts.jsonl "Batch <n>: <rule> candidates" file   # the report file
+$SKILL/scripts/render-report.sh candidates.json verdicts.jsonl "Batch <n>: <rule> candidates" chat   # paste in chat
+$SKILL/scripts/render-report.sh candidates.json verdicts.jsonl "Batch <n>: <rule> candidates" file   # the report file
 ```
 
 ## Verdicts file
