@@ -222,6 +222,16 @@ async fn a_text_reply_is_re_asked_and_a_later_finish_structured_settles() {
             REASK.to_owned()
         ]
     );
+    // The stored history holds each message once.
+    let model = ScriptedModel::new().reply("Here is my plan.").calls([(
+        "c1",
+        FINISH,
+        json!({"steps": ["one"]}),
+    )]);
+    let (result, history) = then_history::<Plan>(model).await;
+    assert_eq!(result.unwrap(), plan(&["one"]));
+    let plans = history.iter().filter(|m| *m == "Here is my plan.").count();
+    assert_eq!(plans, 1, "{history:?}");
 }
 
 /// A model that replies in prose `n` times.

@@ -106,4 +106,54 @@ exclude_re = [
   '^keelrs/src/sandbox/mod\.rs:70:31: replace \* with \+$',
   # Not worth pinning: a Debug string.
   '^keelrs/src/sandbox/path\.rs:67:9: replace <impl fmt::Debug for SandboxPath>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Equivalent: the default body only drops its arguments, as an empty body does.
+  '^keelrs/src/actors/mod\.rs:120:9: replace Actor::start_failed with \(\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/actors/mod\.rs:148:9: replace <impl fmt::Debug for ActorRef<C>>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: the local fence behind the store's epoch fence; a test needs a backend that stalls a write past the TTL.
+  '^keelrs/src/agent/instance/lease\.rs:55:9: replace Lease::guard -> Result<\(\), StoreError> with Ok\(\(\)\)$',
+  # Not worth pinning: differs only at the exact nanosecond of the deadline.
+  '^keelrs/src/agent/instance/lease\.rs:56:27: replace < with <= in Lease::guard$',
+  # Not worth pinning: the local fence's margin behind the store's epoch fence; a test needs a write stalled between 0.9 and 1.1 TTL.
+  '^keelrs/src/agent/instance/lease\.rs:56:49: replace - with \+ in Lease::guard$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/agent/mod\.rs:86:9: replace <impl fmt::Debug for Agent<D>>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/runtime\.rs:199:9: replace <impl fmt::Debug for AnyAgent>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/runtime\.rs:39:9: replace <impl fmt::Debug for Inner>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Equivalent: the body is already `RuntimeBuilder::default()`.
+  '^keelrs/src/runtime\.rs:49:9: replace Runtime::builder -> RuntimeBuilder with Default::default\(\)$',
+  # Not worth pinning: a #[doc(hidden)] helper of the compile-time assert in `skill!`; doc tests do not run here.
+  '^keelrs/src/skills/embedded\.rs:78:5: replace from_manifest_dir -> bool with true$',
+  # Not worth pinning: a compile-time assert in `skill!`; either way a bad path fails to compile.
+  '^keelrs/src/skills/embedded\.rs:79:19: replace < with <= in from_manifest_dir$',
+  # Not worth pinning: a compile-time assert in `skill!`; either way a bad path fails to compile.
+  '^keelrs/src/skills/embedded\.rs:79:19: replace < with == in from_manifest_dir$',
+  # Not worth pinning: a #[doc(hidden)] helper of the compile-time assert in `skill!`; doc tests do not run here.
+  '^keelrs/src/skills/embedded\.rs:83:13: replace < with == in from_manifest_dir$',
+  # Not worth pinning: a #[doc(hidden)] helper of the compile-time assert in `skill!`; doc tests do not run here.
+  '^keelrs/src/skills/embedded\.rs:83:13: replace < with > in from_manifest_dir$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/skills/mod\.rs:227:9: replace <impl fmt::Debug for Skill>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: whether newlines count toward the 50 KB page budget, a detail of the constant.
+  '^keelrs/src/skills/tools\.rs:137:29: replace \+ with \* in page$',
+  # Not worth pinning: differs only for a lease that ends at the exact instant of the acquire.
+  '^keelrs/src/store/memory\.rs:35:57: replace > with >= in <impl StoreBackend for Memory>::acquire$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/store/mod\.rs:211:9: replace <impl fmt::Debug for Store>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:126:5: replace an_append_at_the_wrong_head_stores_nothing with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:141:5: replace read_returns_the_events_after_a_seq_in_order with \(\)$',
+  # Not worth pinning: one contract check; catching it needs a backend that accepts a stale writer.
+  '^keelrs/src/store/testing\.rs:39:5: replace is_fenced -> bool with true$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:63:5: replace an_expired_lease_is_taken_over with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:74:5: replace a_released_lease_is_free_at_once_and_a_stale_release_is_a_no_op with \(\)$',
+  # Not worth pinning: one contract check; catching its removal needs a backend broken for that rule only.
+  '^keelrs/src/store/testing\.rs:94:5: replace a_taken_over_writer_is_fenced with \(\)$',
+  # Not worth pinning: a Debug string.
+  '^keelrs/src/tool\.rs:206:9: replace <impl fmt::Debug for Tool>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
 ]

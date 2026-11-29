@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use tokio::sync::Barrier;
 
 use crate::support::{
-    agent, clock, last_results, lookup_order, open, reason, sandboxed_agent, scripted, temp_dir,
-    tool_names,
+    agent, ask, clock, instance, last_results, lookup_order, open, reason, sandboxed_agent,
+    scripted, temp_dir, tool_names,
 };
 
 #[tokio::test]
@@ -79,6 +79,10 @@ async fn one_replys_calls_run_concurrently_and_are_committed_in_call_order() {
                 "Waits for the other.",
                 async move |_: ToolCall<()>| {
                     barrier.wait().await;
+                    // c1 ends last, so its result is stored after c2's.
+                    if name == "second" {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
                     Ok::<_, Infallible>(name)
                 },
             ));
@@ -87,9 +91,14 @@ async fn one_replys_calls_run_concurrently_and_are_committed_in_call_order() {
     .await;
     let model = ScriptedModel::new()
         .calls([("c1", "second", json!({})), ("c2", "first", json!({}))])
-        .reply("Done.");
-    // `scripted` times out if the calls ran one after another.
-    scripted(&agent, &model, "Go").await.unwrap();
+        .reply("Done.")
+        .reply("Again.");
+    // `ask` times out if the calls ran one after another.
+    let (_runtime, instance) = instance(&agent, &model);
+    ask(&instance, "Go").await.unwrap();
+    assert_eq!(last_results(&model), ["result:second", "result:first"]);
+    // The next dispatch's history, from the stored events, keeps call order.
+    ask(&instance, "Next").await.unwrap();
     assert_eq!(last_results(&model), ["result:second", "result:first"]);
 }
 
@@ -101,6 +110,11 @@ async fn reaching_the_turn_cap_fails_the_run() {
         .calls([("c2", "current_time", json!({}))])
         .reply("Never reached.");
     let failed = scripted(&agent, &model, "Go").await;
+    let message = failed.as_ref().unwrap_err().to_string();
+    assert!(
+        message.starts_with("agent run failed: turn limit (2) reached (dispatch "),
+        "{message}"
+    );
     assert_eq!(reason(failed), "turn limit (2) reached");
 }
 

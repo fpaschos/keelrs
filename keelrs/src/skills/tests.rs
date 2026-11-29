@@ -74,6 +74,11 @@ async fn an_embedded_skill_lists_and_reads_the_files_in_its_folder() {
         text.ends_with("<skill_resources>\n- references/style.md\n</skill_resources>"),
         "{text}"
     );
+    // The body starts after the closing `---`.
+    assert!(
+        text.contains("Read `references/style.md`, then review.") && !text.contains("---"),
+        "{text}"
+    );
     let text = read(
         REVIEW.clone(),
         json!({"skill": "review", "path": "references/style.md"}),
@@ -189,11 +194,13 @@ async fn a_discovered_skill_reads_a_file_from_disk_on_request() {
         .write_str("No unused imports. Edited.")
         .unwrap();
     let text = read(
-        skill,
+        skill.clone(),
         json!({"skill": "lint", "path": "references/rules.md"}),
     )
     .await;
     assert_eq!(text, "No unused imports. Edited.");
+    // Its files come from its folder only.
+    assert!(skill.file("added.md", "x").is_err());
 }
 
 #[cfg(unix)]

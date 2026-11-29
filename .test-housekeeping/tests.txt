@@ -39,6 +39,7 @@ it::lifecycle::a_call_right_after_a_failed_dispatch_starts_a_new_incarnation
 it::lifecycle::a_failed_persist_drops_the_queued_calls_and_a_new_incarnation_runs_the_dispatch_again
 it::lifecycle::a_failed_renewal_ends_the_actor_and_releases_its_lease
 it::lifecycle::a_held_instance_is_unavailable_once_its_runtime_drops
+it::lifecycle::a_running_instance_renews_its_lease_past_its_ttl
 it::lifecycle::asking_for_an_instance_takes_no_lease
 it::lifecycle::calls_sent_while_the_actor_starts_are_served_in_order
 it::locks::a_failed_edit_releases_its_file
@@ -190,4 +191,5 @@ keelrs::skills::tests::a_single_line_wider_than_50_kb_is_cut
 keelrs::skills::tests::a_wide_resource_stops_at_50_kb
 keelrs::skills::tests::activating_a_skill_returns_its_instructions_and_lists_its_resources_if_any
 keelrs::skills::tests::an_embedded_skill_lists_and_reads_the_files_in_its_folder
+keelrs::store::testing::tests::a_backend_that_grants_a_held_lease_breaks_the_contract
 keelrs::store::testing::tests::the_in_memory_store_keeps_the_contract
