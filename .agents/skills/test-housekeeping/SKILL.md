@@ -31,11 +31,11 @@ Take the mode from the argument; ask when it is missing.
 
 Every mode ends with step 8, the report, also when it stops early.
 
-The cycle: `diff` on a branch before its PR, `refresh` on the default branch after each merge, `full` when `unknown_tests` has grown or before a prune. Only `full` learns every kill set, so only `full` prunes.
+The cycle: `diff` on a branch before its PR, `refresh` on the default branch after each merge, `full` when `unknown_tests` holds more than a tenth of `tests.txt`, or before a prune. Only `full` learns every kill set, so only `full` prunes.
 
 ## 2. Measure
 
-If `<dir>/matrix.jsonl` exists, tell the user its `commit` and `full_run_commit`, how many commits each is behind `HEAD`, and how many `unknown_tests` it carries. When `commit` is behind, offer a **refresh** (minutes, in proportion to the changed files) or a fresh **full run** with its time (adapter *Run*); the user decides. A refresh is exact for outcomes, but new tests' kill sets stay unknown outside the changed files: before a prune with many `unknown_tests`, recommend the full run.
+If `<dir>/matrix.jsonl` exists, tell the user its `commit` and `full_run_commit`, how many commits each is behind `HEAD`, and how many `unknown_tests` it carries. When `commit` is behind, offer a **refresh** (minutes, in proportion to the changed files) or a fresh **full run** with its time (adapter *Run*); the user decides. A refresh is exact for the outcomes of the files it reruns, but new tests' kill sets stay unknown outside them: before a prune with many `unknown_tests`, recommend the full run.
 
 A fresh run: adapter *Run* in the background, adapter *Parser* into `<dir>`, then write the meta file and drop kept lines for tests that no longer exist:
 
@@ -47,13 +47,19 @@ jq -c --rawfile t <dir>/tests.txt 'select(.test as $n | $t | split("\n") | index
 
 ### Refresh
 
-A refresh reruns every mutant of each source file changed since the matrix's `commit`: whole files, since a mutant's name holds its line and an edit above it renames it. List the changed files, deleted ones included:
+A refresh reruns every mutant of each source file changed since the matrix's `commit`: whole files, since a mutant's name holds its line and an edit above it renames it. It also reruns each file with a missed mutant: a new test can kill that mutant while its file stays the same. List the files, deleted ones included:
 
 ```sh
-git diff --name-only <meta commit> HEAD -- <adapter source paths> > <scratch>/changed.txt
+{ git diff --name-only <meta commit> HEAD -- <adapter source paths>
+  jq -r 'select(.outcome == "missed") | .mutant | split(":")[0]' <dir>/matrix.jsonl
+} | sort -u > <scratch>/changed.txt
 ```
 
-When the list is empty, set `commit` to `HEAD` and stop. Otherwise adapter *Run* (file) on the files that still exist, in the background, then adapter *Parser* into `<scratch>/refresh`. Swap the changed files' lines and take the new test list:
+When the list is empty, set `commit` to `HEAD` and stop. Otherwise adapter *Run* (file) on the files that still exist, in the background, then adapter *Parser* into `<scratch>/refresh`.
+
+An exclusion anchors on its mutant's name, so an edit above the mutant moves it out of its exclusion and the run reports it missed. For each missed mutant, look in adapter *Exclusions* for one with the same file, function and replacement at another line. Re-anchor that exclusion to the new name, keep its comment, and drop the mutant's line from `<scratch>/refresh/matrix.jsonl`: an excluded mutant has no matrix line. Tell the user how many exclusions you re-anchored.
+
+Swap the changed files' lines and take the new test list:
 
 ```sh
 jq -c --rawfile f <scratch>/changed.txt '($f | split("\n") | map(select(. != ""))) as $c
