@@ -5,6 +5,7 @@ mod builtin;
 mod discover;
 mod dispatch;
 mod durable;
+mod events;
 mod instance;
 mod lifecycle;
 mod locks;

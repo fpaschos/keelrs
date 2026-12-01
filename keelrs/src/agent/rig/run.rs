@@ -3,31 +3,38 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
 use rig_agent::run::{
-    AgentRun, AgentRunStep, InvalidToolCallAction, ModelTurn, ModelTurnOutcome, PromptError,
-    RetryRequest, RunSpec, TurnPolicy, prepare_request,
+    AgentRun as RigAgentRun, AgentRunStep as RigAgentRunStep,
+    InvalidToolCallAction as RigInvalidToolCallAction, ModelTurn as RigModelTurn,
+    ModelTurnOutcome as RigModelTurnOutcome, PromptError as RigPromptError,
+    RetryRequest as RigRetryRequest, RunSpec as RigRunSpec, TurnPolicy as RigTurnPolicy,
+    prepare_request,
 };
-use rig_core::DynModel;
-use rig_core::catalog::Catalog;
+use rig_core::DynModel as RigDynModel;
+use rig_core::catalog::Catalog as RigCatalog;
 use rig_core::completion::message::turn_failure;
 use rig_core::completion::{
-    CompletionRequest, CompletionResponse, Effort, GenerationOptions, Reasoning, ToolDefinition,
+    CompletionRequest as RigCompletionRequest, CompletionResponse as RigCompletionResponse,
+    GenerationOptions as RigGenerationOptions, ToolDefinition as RigToolDefinition,
+    Usage as RigUsage,
 };
-use rig_core::message::{AssistantContent, Message as RigMessage, ToolName};
-use rig_core::operation::Completion;
+use rig_core::message::{AssistantContent as RigAssistantContent, Message as RigMessage};
+use rig_core::operation::Completion as RigCompletion;
+use tokio::time::Instant;
 
 use super::call::answer;
+use super::convert::{self, ToEvent as _, ToRig as _};
 use super::history::Message;
 use crate::agent::{SettledValue, TurnSetup};
 use crate::builtin::structured::{
     FINISH_STRUCTURED, FOOTER, MAX_STRUCTURED_REASKS, REASK, Structured,
 };
 use crate::builtin::{self, Caches};
-use crate::event::Event;
-use crate::model::Thinking;
+use crate::event::{AssistantMessage, Event};
 use crate::sandbox::Sandbox;
 use crate::skills::catalog::catalog;
 use crate::skills::tools::skill_tools;
@@ -51,11 +58,12 @@ pub(crate) struct RunCompleted {
 }
 
 /// Connects the declared model; shared by every run of a runtime.
-pub(crate) type Connect = Arc<dyn Fn(&Model) -> Result<DynModel<Completion>, String> + Send + Sync>;
+pub(crate) type Connect =
+    Arc<dyn Fn(&Model) -> Result<RigDynModel<RigCompletion>, String> + Send + Sync>;
 
 /// Connects the declared model through Rig's built-in catalog.
 pub(crate) fn connect_catalog() -> Connect {
-    let catalog = Catalog::builtin();
+    let catalog = RigCatalog::builtin();
     Arc::new(move |model| {
         catalog
             .connect(model.id.as_str())
@@ -66,14 +74,14 @@ pub(crate) fn connect_catalog() -> Connect {
 /// One dispatch's run on Rig's `AgentRun`, driven to its end by [`drive`](Self::drive).
 pub(crate) struct Run {
     setup: TurnSetup,
-    pub(super) run: AgentRun,
+    pub(super) run: RigAgentRun,
     structured: Option<Structured>,
     reasks: usize,
     /// What this instance's built-in tools remember; handed back at the end.
     caches: Caches,
     connect: Connect,
     /// The declared model this run is connected to; connected again when a turn declares another.
-    connected: Option<(Model, DynModel<Completion>)>,
+    connected: Option<(Model, RigDynModel<RigCompletion>)>,
     /// How many of the run's messages were produced so far.
     produced: usize,
 }
@@ -95,7 +103,7 @@ impl Run {
             Some(_) => format!("{text}\n\n{FOOTER}"),
             None => text,
         };
-        let run = AgentRun::new(RigMessage::user(text))
+        let run = RigAgentRun::new(RigMessage::user(text))
             .with_history(history)
             .max_turns(setup.max_turns);
         Self {
@@ -134,24 +142,27 @@ impl Run {
     ) -> Result<(Vec<Event>, SettledValue), String> {
         // The last turn's tools, by name, and its sandbox.
         let mut pinned = None;
+        // The last model call's usage and time, for the answer it made.
+        let mut answered = None;
         let mut step = self.next_step()?;
         loop {
             step = match step {
-                AgentRunStep::CallModel {
+                RigAgentRunStep::CallModel {
                     prompt, history, ..
                 } => {
-                    pinned = Some(self.call_model(&prompt, &history).await?);
+                    let (tools, called) = self.call_model(&prompt, &history).await?;
+                    (pinned, answered) = (Some(tools), Some(called));
                     let next = self.next_step()?;
                     // Persist the answer, unless it is final: then it goes with the last events.
-                    if !matches!(next, AgentRunStep::Done(_)) {
-                        let events = self.produced();
+                    if !matches!(next, RigAgentRunStep::Done(_)) {
+                        let events = self.produced(answered.take())?;
                         if !events.is_empty() {
                             sink.persist(events).await;
                         }
                     }
                     next
                 }
-                AgentRunStep::CallTools { calls } => {
+                RigAgentRunStep::CallTools { calls } => {
                     let (tools, sandbox) = pinned
                         .as_ref()
                         .ok_or("the run called tools before any turn setup")?;
@@ -165,12 +176,13 @@ impl Run {
                         })
                         .collect();
                     while let Some(answered) = running.next().await {
-                        let (answer, part) = answered?;
+                        let (answer, result) = answered?;
                         self.run.answer(answer).map_err(|e| e.to_string())?;
-                        let event = Event::ToolResult(part);
+                        let mut events = vec![Event::ToolResult(result)];
                         if running.is_empty() {
-                            // Rig committed the batch as one message; its event is decided in #47.
+                            // Rig committed the batch as one message: its results are stored already.
                             self.produced = self.run.messages().len();
+                            events.push(Event::ToolResultsCommitted {});
                             // A recorded result ends the dispatch once its whole batch
                             // has run: the last result goes with the last events.
                             if let Some(value) =
@@ -180,57 +192,76 @@ impl Run {
                                     text: String::new(),
                                     structured: Some(value),
                                 };
-                                return Ok((vec![event], value));
+                                return Ok((events, value));
                             }
                         }
-                        sink.persist(vec![event]).await;
+                        sink.persist(events).await;
                     }
                     self.next_step()?
                 }
-                AgentRunStep::Done(response) => {
+                RigAgentRunStep::Done(response) => {
                     let value = SettledValue {
                         text: response.output(),
                         structured: None,
                     };
                     // The final answer is a last event, stored with `settled`.
-                    return Ok((self.produced(), value));
+                    return Ok((self.produced(answered.take())?, value));
                 }
             };
         }
     }
 
-    fn next_step(&mut self) -> Result<AgentRunStep, String> {
+    fn next_step(&mut self) -> Result<RigAgentRunStep, String> {
         self.run.next_step().map_err(|e| match e {
-            PromptError::MaxTurns { .. } => {
+            RigPromptError::MaxTurns { .. } => {
                 format!("turn limit ({}) reached", self.setup.max_turns)
             }
             e => e.to_string(),
         })
     }
 
-    /// The run's messages not produced yet, as events.
-    fn produced(&mut self) -> Vec<Event> {
-        let messages = &self.run.messages()[self.produced..];
-        self.produced += messages.len();
-        messages
-            .iter()
-            .map(|m| Event::Message(m.clone().into()))
-            .collect()
+    /// The run's messages not produced yet, as events: the answer among
+    /// them takes `answered`, its call's usage and time. Fails on content
+    /// keelrs does not keep.
+    fn produced(
+        &mut self,
+        mut answered: Option<(RigUsage, Duration)>,
+    ) -> Result<Vec<Event>, String> {
+        let mut events = Vec::new();
+        for message in &self.run.messages()[self.produced..] {
+            match message.as_ref() {
+                RigMessage::Assistant(reply) => {
+                    let (usage, elapsed) = answered.take().unwrap_or_default();
+                    events.push(Event::AssistantMessage(AssistantMessage {
+                        usage: usage.to_event()?,
+                        elapsed_ms: convert::millis(elapsed),
+                        ..reply.to_event()?
+                    }));
+                }
+                RigMessage::User { content } => events.extend(convert::user_to_events(content)?),
+                RigMessage::System { .. } => {}
+            }
+        }
+        self.produced = self.run.messages().len();
+        Ok(events)
     }
 
     /// Sets up the turn and calls the model once, leaving its answer with the
-    /// run. Returns the turn's tools, by name, and its sandbox.
+    /// run. Returns the turn's tools, by name, and its sandbox, and the
+    /// call's usage and time.
     async fn call_model(
         &mut self,
         prompt: &RigMessage,
         history: &[Arc<RigMessage>],
-    ) -> Result<(Arc<HashMap<String, Tool>>, Sandbox), String> {
+    ) -> Result<((Arc<HashMap<String, Tool>>, Sandbox), (RigUsage, Duration)), String> {
         let turn = self.set_up_turn()?;
         let model = self.connect(&turn.model)?;
+        let started = Instant::now();
         let (response, policy) = call(model, &turn.spec, turn.definitions, prompt, history).await?;
+        let called = (response.usage, started.elapsed());
         self.accept(&response, policy)?;
         self.reask_if_text(&response)?;
-        Ok((turn.tools, turn.sandbox))
+        Ok(((turn.tools, turn.sandbox), called))
     }
 
     /// Runs the agent function again (ADR 0004) and builds the turn it declared.
@@ -250,13 +281,13 @@ impl Run {
             .chain(declared_tools.iter().cloned())
             .chain(self.structured.as_ref().map(|s| s.tool.clone()))
             .collect();
-        let definitions = definitions(&tools)?;
-        let mut spec = RunSpec::new();
+        let definitions = tools.to_rig()?;
+        let mut spec = RigRunSpec::new();
         // The skill catalog follows the instructions (How a skill reaches the model).
         let parts: Vec<String> = instructions.into_iter().chain(catalog(skills)).collect();
         spec.preamble = (!parts.is_empty()).then(|| parts.join("\n\n"));
         if let Some(thinking) = model.thinking {
-            spec.options = GenerationOptions::default().reasoning(reasoning(thinking));
+            spec.options = RigGenerationOptions::default().reasoning(thinking.to_rig()?);
         }
         let tools = Arc::new(tools.into_iter().map(|t| (t.name.to_string(), t)).collect());
         Ok(Turn {
@@ -269,7 +300,7 @@ impl Run {
     }
 
     /// The connection to `declared`; connected again when the last turn declared another model.
-    fn connect(&mut self, declared: &Model) -> Result<&DynModel<Completion>, String> {
+    fn connect(&mut self, declared: &Model) -> Result<&RigDynModel<RigCompletion>, String> {
         let connected = match self.connected.take() {
             Some(connected) if connected.0 == *declared => connected,
             _ => (declared.clone(), (self.connect)(declared)?),
@@ -279,17 +310,21 @@ impl Run {
 
     /// Gives the run the model's answer. A call to a tool this turn did not
     /// declare is skipped with the names it did; its siblings are re-issued next turn.
-    fn accept(&mut self, response: &CompletionResponse, policy: TurnPolicy) -> Result<(), String> {
+    fn accept(
+        &mut self,
+        response: &RigCompletionResponse,
+        policy: RigTurnPolicy,
+    ) -> Result<(), String> {
         let mut outcome = self
             .run
-            .model_response(ModelTurn::from_policy(response, policy))
+            .model_response(RigModelTurn::from_policy(response, policy))
             .map_err(|e| e.to_string())?;
-        while let ModelTurnOutcome::NeedsResolution(invalid) = outcome {
+        while let RigModelTurnOutcome::NeedsResolution(invalid) = outcome {
             let available = match invalid.available_tools.as_slice() {
                 [] => "none".to_owned(),
                 names => names.join(", "),
             };
-            let skip = InvalidToolCallAction::skip(format!(
+            let skip = RigInvalidToolCallAction::skip(format!(
                 "tool \"{}\" is not available; available tools: {available}",
                 invalid.tool_name
             ));
@@ -303,7 +338,7 @@ impl Run {
 
     /// A text ending, when a structured result is asked for, is re-asked
     /// in the same run: the reply stays, the re-ask follows it.
-    fn reask_if_text(&mut self, response: &CompletionResponse) -> Result<(), String> {
+    fn reask_if_text(&mut self, response: &RigCompletionResponse) -> Result<(), String> {
         if self.structured.is_none()
             || turn_failure(
                 &response.choice,
@@ -314,7 +349,7 @@ impl Run {
             || response
                 .choice
                 .iter()
-                .any(|item| matches!(item, AssistantContent::ToolCall(_)))
+                .any(|item| matches!(item, RigAssistantContent::ToolCall(_)))
         {
             return Ok(());
         }
@@ -332,7 +367,7 @@ impl Run {
         }
         self.reasks += 1;
         self.run
-            .retry_model_turn(RetryRequest::Feedback(REASK.to_owned()))
+            .retry_model_turn(RigRetryRequest::Feedback(REASK.to_owned()))
             .map_err(|e| e.to_string())
     }
 }
@@ -341,54 +376,29 @@ impl Run {
 struct Turn {
     model: Model,
     /// The instructions, then the skill catalog, and the thinking level.
-    spec: RunSpec,
-    definitions: Vec<Arc<ToolDefinition>>,
+    spec: RigRunSpec,
+    definitions: Vec<Arc<RigToolDefinition>>,
     /// The turn's tools, by name, pinned for the `CallTools` step that follows.
     tools: Arc<HashMap<String, Tool>>,
     sandbox: Sandbox,
 }
 
-/// What the model is sent for each of `tools`.
-fn definitions(tools: &[Tool]) -> Result<Vec<Arc<ToolDefinition>>, String> {
-    tools
-        .iter()
-        .map(|tool| {
-            let name = ToolName::new(&*tool.name).map_err(|e| e.to_string())?;
-            let (description, schema) = (&*tool.description, (*tool.schema).clone());
-            Ok(Arc::new(ToolDefinition::new(name, description, schema)))
-        })
-        .collect()
-}
-
 /// Calls `model` once with a turn's `spec` and tool `definitions`; returns
 /// its answer and the policy the run reads it by.
 async fn call(
-    model: &DynModel<Completion>,
-    spec: &RunSpec,
-    definitions: Vec<Arc<ToolDefinition>>,
+    model: &RigDynModel<RigCompletion>,
+    spec: &RigRunSpec,
+    definitions: Vec<Arc<RigToolDefinition>>,
     prompt: &RigMessage,
     history: &[Arc<RigMessage>],
-) -> Result<(CompletionResponse, TurnPolicy), String> {
+) -> Result<(RigCompletionResponse, RigTurnPolicy), String> {
     let capabilities = &model.capabilities().completion;
     let prepared = prepare_request(spec, capabilities, history, definitions, None, None)
         .map_err(|e| e.to_string())?;
     let policy = prepared.policy.clone();
     let response = model
-        .call(prepared.apply(CompletionRequest::new(prompt.clone())))
+        .call(prepared.apply(RigCompletionRequest::new(prompt.clone())))
         .await
         .map_err(|e| e.to_string())?;
     Ok((response, policy))
-}
-
-/// Maps keelrs's thinking level 1:1 onto Rig's.
-fn reasoning(thinking: Thinking) -> Reasoning {
-    match thinking {
-        Thinking::Off => Reasoning::Off,
-        Thinking::Minimal => Effort::Minimal.into(),
-        Thinking::Low => Effort::Low.into(),
-        Thinking::Medium => Effort::Medium.into(),
-        Thinking::High => Effort::High.into(),
-        Thinking::XHigh => Effort::XHigh.into(),
-        Thinking::Max => Effort::Max.into(),
-    }
 }

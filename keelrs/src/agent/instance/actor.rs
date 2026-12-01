@@ -20,7 +20,7 @@ use crate::agent::TurnSetup;
 use crate::agent::rig::{self, Connect, Message, PersistSink, Run};
 use crate::builtin::Caches;
 use crate::builtin::structured::{Structured, StructuredSpec};
-use crate::event::Event;
+use crate::event::{Event, Settled};
 use crate::store::{Seq, Store, StoreError};
 use crate::{DispatchId, Error, InstanceId, Outcome, Result};
 
@@ -244,7 +244,7 @@ impl InstanceActor {
         for stored in store.read(name, id, Seq::default()).await? {
             let (seq, dispatch) = (stored.seq, stored.dispatch);
             let event = Event::of(stored).map_err(crate::store::failed)?;
-            self.folded.apply(seq, dispatch, event);
+            self.folded.apply(seq, dispatch, event)?;
         }
         if self
             .folded
@@ -305,7 +305,7 @@ impl InstanceActor {
         if result.is_err() {
             events.extend(closing(&self.folded.history, dispatch));
         }
-        events.push((Some(dispatch), Event::Settled { result }));
+        events.push((Some(dispatch), Event::Settled(result.into())));
         self.append(events).await
     }
 
@@ -320,8 +320,7 @@ impl InstanceActor {
         }
         let mut events = closing(&self.folded.history, self.folded.pending[0].dispatch);
         for admitted in &self.folded.pending {
-            let result = Err(Outcome::Aborted);
-            events.push((Some(admitted.dispatch), Event::Settled { result }));
+            events.push((Some(admitted.dispatch), Event::Settled(Settled::Aborted)));
         }
         self.append(events).await
     }
@@ -340,8 +339,8 @@ impl InstanceActor {
         let mut seq = expected;
         for (dispatch, event) in events {
             seq = seq.next();
-            let settles = matches!(event, Event::Settled { .. });
-            self.folded.apply(seq, dispatch, event);
+            let settles = matches!(event, Event::Settled(_));
+            self.folded.apply(seq, dispatch, event)?;
             if settles
                 && let Some(dispatch) = dispatch
                 && let Some(result) = self.folded.settled.get(&dispatch)
@@ -362,10 +361,7 @@ fn tagged(dispatch: DispatchId, events: Vec<Event>) -> Vec<(Option<DispatchId>, 
 
 /// An "aborted" result for each tool call `history` leaves unanswered.
 fn closing(history: &[Message], dispatch: DispatchId) -> Vec<(Option<DispatchId>, Event)> {
-    rig::close_pending(history, ABORTED)
-        .into_iter()
-        .map(|part| (Some(dispatch), Event::ToolResult(part)))
-        .collect()
+    tagged(dispatch, rig::close_pending(history, ABORTED))
 }
 
 /// What a read of `dispatch_id` gets once it settled with `result`.

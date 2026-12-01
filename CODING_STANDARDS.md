@@ -44,12 +44,21 @@ Tests follow the design, never shape it.
 Every type that serde writes to a store or a public shape follows [ADR 0010](docs/adr/0010-one-json-style-for-serialized-shapes.md). Flag a break that its ticket or an ADR does not give a reason for:
 
 - **A.** A name that is not snake_case, or a serde enum without an explicit `rename_all = "snake_case"`.
-- **B.** An optional field (`Option`, `bool`, list) without `skip_serializing_if`, or a struct with skipped fields and no `#[serde(default)]`.
+- **B.** An optional field (`Option`, `bool`, list) without `skip_serializing_if`, or a struct with skipped fields and no `#[serde(default)]`. A `bool` or list added to a shape that already has stored rows, where old rows must read as "not recorded", not as the default: it is an `Option`. A changed default of a stored field.
 - **C.** JSON cleaned after serde where it holds foreign data.
 - **D.** An enum in serde's external form, with no tag key.
 - **E.** A payload that can be `null`.
 - **F.** An id that is not a transparent newtype.
 - **G.** A third-party type serialized directly into a stored or public shape.
+
+## Third-party edges
+
+A dependency's types stay behind one converter at its edge ([ADR 0004](docs/adr/0004-keelrs-drives-rigs-agentrun.md) rule 4; the convention is in `agent/rig/convert/mod.rs`). Each module ADR 0004 rule 2 names is its own edge: `agent::rig` has the converter, while `builtin` and `sandbox::local` keep their own small mappings. Flag:
+
+- A conversion between a Rig type and a keelrs event or tool type in `agent::rig` outside `convert/`. A test double's own projection (`scripted.rs` to `testing::Request`) is not one.
+- A dependency's type imported without its prefix (`Rig…`) in its edge's module, or a keelrs type renamed to make room for one.
+- A `From` or `TryFrom` impl between keelrs and Rig types inside `agent::rig`, where `ToEvent` / `ToRig` apply.
+- A fold or cache that holds a dependency's values where other modules can see them, or one that is stored.
 
 ## Metrics
 
