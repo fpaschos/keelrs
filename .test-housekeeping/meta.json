@@ -1,7 +1,13 @@
 {
-  "commit": "f5d6325",
+  "commit": "37334c2",
   "date": "2026-11-29",
   "tool": "cargo-mutants 27.1.0",
   "full_run_commit": "f5d6325",
-  "unknown_tests": []
+  "unknown_tests": [
+    "it::events::a_dispatch_with_one_tool_call_stores_the_catalog_in_order",
+    "keelrs::agent::rig::tests::call::a_timed_out_call_keeps_its_failure_kind_and_time",
+    "keelrs::agent::rig::tests::convert::a_usage_keeps_its_cost_and_an_answer_leaves_out_none",
+    "keelrs::agent::rig::tests::convert::an_answer_comes_back_from_its_json_as_it_was",
+    "keelrs::agent::rig::tests::convert::an_image_is_not_kept"
+  ]
 }
