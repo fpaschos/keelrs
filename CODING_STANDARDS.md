@@ -51,6 +51,15 @@ Every type that serde writes to a store or a public shape follows [ADR 0010](doc
 - **F.** An id that is not a transparent newtype.
 - **G.** A third-party type serialized directly into a stored or public shape.
 
+## Third-party edges
+
+A dependency's types stay behind one converter at its edge ([ADR 0004](docs/adr/0004-keelrs-drives-rigs-agentrun.md) rule 4; the convention is in `agent/rig/convert/mod.rs`). Flag:
+
+- A conversion between a dependency's type and keelrs's outside that edge's converter module.
+- A dependency's type imported without its prefix (`Rig…`) in its edge's module, or a keelrs type renamed to make room for one.
+- A `From` or `TryFrom` impl between keelrs and Rig types inside `agent::rig`, where `ToEvent` / `ToRig` apply.
+- A fold or cache that holds a dependency's values where other modules can see them, or one that is stored.
+
 ## Metrics
 
 The PR reports the `AGENTS.md` success metrics before and after. Flag a result that moves away from the ticket's target, such as more lines where the ticket expects fewer, or more `pub` items than its sketch.
