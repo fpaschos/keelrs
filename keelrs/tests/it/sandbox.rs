@@ -215,6 +215,7 @@ async fn list_leaves_out_what_the_ignore_rules_do_as_rig_tools_lists_it() {
             let mut expected: Vec<String> = Local
                 .files(&dir.join(root), None, rig)
                 .unwrap()
+                .files
                 .iter()
                 .map(|path| {
                     SandboxPath::new(path.to_str().unwrap())

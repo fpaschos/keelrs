@@ -20,10 +20,24 @@ use crate::event::AssistantMessage;
 
 /// `content` with its provider item, fingerprinted as Rig does at decode time.
 fn with_native(content: RigAssistantContent, item: serde_json::Value) -> RigAssistantContent {
-    let native = Some(RigNative {
+    with_native_as(content, item, |_| {})
+}
+
+/// [`with_native`], with the provider item then changed by `edit`.
+fn with_native_as(
+    content: RigAssistantContent,
+    item: serde_json::Value,
+    edit: impl FnOnce(&mut RigNative),
+) -> RigAssistantContent {
+    let mut native = RigNative {
         item,
         fingerprint: content.fingerprint(),
-    });
+        baseline: None,
+        edited: false,
+        blob_slot: None,
+    };
+    edit(&mut native);
+    let native = Some(native);
     match content {
         RigAssistantContent::Text(mut text) => {
             text.native = native;
@@ -89,9 +103,10 @@ fn answer(stop: RigStopReason) -> RigAssistantMessage {
         ..RigReasoning::default()
     };
     let content = vec![
-        with_native(
+        with_native_as(
             RigAssistantContent::Reasoning(RigReasoning::new("I should look it up.")),
             json!({"type": "thinking", "signature": "c2ln"}),
+            |native| native.blob_slot = Some("/signature".into()),
         ),
         with_native(
             RigAssistantContent::Reasoning(redacted),
@@ -101,13 +116,18 @@ fn answer(stop: RigStopReason) -> RigAssistantMessage {
             RigAssistantContent::Text(cited()),
             json!({"type": "text", "flag": false}),
         ),
-        // The provider sent no id: Rig issued one.
-        with_native(
+        // The provider sent no id: Rig issued one. The call was edited after
+        // it was decoded.
+        with_native_as(
             RigAssistantContent::ToolCall(RigToolCall::from_wire(
                 "",
                 RigToolFunction::new(name.clone(), json!({"order_id": "A1"})),
             )),
             json!({"type": "tool_use"}),
+            |native| {
+                native.baseline = Some(json!({"order_id": "A0", "weight": 0.5}));
+                native.edited = true;
+            },
         ),
         RigAssistantContent::ToolCall(RigToolCall::from_wire(
             "c2",
@@ -146,6 +166,36 @@ fn an_answer_comes_back_from_its_json_as_it_was() {
         // Equal blocks, provider items and their fingerprints included.
         assert_eq!(back, rig, "{json}");
     }
+}
+
+#[test]
+fn a_provider_item_stored_before_baseline_edited_and_blob_slot_still_reads() {
+    let fingerprint = RigFingerprint::of(&"Done.");
+    let stored = json!({
+        "content": [{
+            "type": "text",
+            "text": "Done.",
+            "native": {"item": {"type": "text"}, "fingerprint": fingerprint},
+        }],
+        "elapsed_ms": 0,
+    });
+
+    let read: AssistantMessage = serde_json::from_value(stored).unwrap();
+    let back = read.to_rig().unwrap();
+
+    let RigAssistantContent::Text(text) = &back.content[0] else {
+        panic!("a text block: {back:?}");
+    };
+    assert_eq!(
+        text.native,
+        Some(RigNative {
+            item: json!({"type": "text"}),
+            fingerprint,
+            baseline: None,
+            edited: false,
+            blob_slot: None,
+        })
+    );
 }
 
 #[test]

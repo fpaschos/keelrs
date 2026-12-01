@@ -159,12 +159,13 @@ fn text_of(contents: Contents, sent: &str) -> Result<String, ToolExecutionError>
             MAX_FILE_BYTES / (1024 * 1024)
         )));
     }
-    String::from_utf8(contents.bytes)
-        .map_err(|_| ToolExecutionError::invalid_args(format!("{sent} is not UTF-8 text")))
+    String::from_utf8(contents.bytes).map_err(|_| {
+        ToolExecutionError::invalid_args(format!("{sent} is not a text file (not UTF-8)"))
+    })
 }
 
 /// A sandbox error worded for the model, naming `sent`, the path as it gave it.
-// Copied from rig-tools 0.46.0-rc.1 src/workspace.rs (`text_error`), over keelrs's errors.
+// Copied from rig-tools 0.47.1 src/workspace.rs (`text_error`), over keelrs's errors.
 fn fail(sent: &str, error: crate::Error) -> ToolExecutionError {
     use std::io::ErrorKind;
     let crate::Error::Sandbox(error) = error else {

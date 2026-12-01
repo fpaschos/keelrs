@@ -144,7 +144,7 @@ impl Structured {
     }
 }
 
-/// Rig 0.46.0-rc.1's plain schema formatting, without removing null alternatives.
+/// Rig 0.47.1's plain schema formatting, without removing null alternatives.
 fn result_schema<T: JsonSchema>() -> Value {
     let mut settings =
         SchemaSettings::draft2020_12().with_transform(RecursiveTransform(|schema: &mut Schema| {

@@ -2,7 +2,7 @@
 
 use regex::{Regex, RegexBuilder};
 use rig_core::tool::ToolExecutionError;
-use rig_tools::{MAX_FILE_BYTES, clip};
+use rig_tools::{MAX_FILE_BYTES, excerpt};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -157,7 +157,7 @@ async fn grep(sb: &Sandbox, args: GrepArgs) -> Out {
                     out.push(format!(
                         "{name}{mark}{}{mark} {}",
                         at + 1,
-                        clip(line, MAX_LINE)
+                        excerpt(line, None, MAX_LINE).kept()
                     ));
                 }
             }
@@ -190,7 +190,7 @@ async fn grep(sb: &Sandbox, args: GrepArgs) -> Out {
     Ok(out.join("\n"))
 }
 
-// Copied from rig-tools 0.46.0-rc.1 src/search.rs (private there), with
+// Copied from rig-tools 0.47.1 src/search.rs (private there), with
 // `ignore_case`: a whole-text prefilter, so a file with no match is skipped
 // without splitting it into lines.
 

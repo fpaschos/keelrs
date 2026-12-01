@@ -118,6 +118,31 @@ async fn git_terminal_prompt_defaults_off_and_the_builder_overrides_it() {
 }
 
 #[tokio::test]
+async fn git_commit_without_a_message_fails_at_once_for_want_of_an_editor() {
+    let dir = temp_dir();
+    let sb = open(&dir).await;
+    let commit = "git init -q . && git -c user.name=t -c user.email=t@t commit -q --allow-empty";
+    let request = ExecRequest::shell(commit).timeout(Duration::from_secs(10));
+    let ran = sb.exec(request).await.unwrap().run().await.unwrap();
+    assert!(matches!(ran.exit, Exit::Code(code) if code != 0), "{ran:?}");
+    assert!(ran.stderr.contains("no editor here"), "{ran:?}");
+}
+
+#[tokio::test]
+async fn the_builder_overrides_a_non_interactive_default() {
+    let dir = temp_dir();
+    let line = || ExecRequest::shell("echo $EDITOR $PAGER");
+    let sb = sandbox::local()
+        .root(dir.path())
+        .env("EDITOR", "nano")
+        .open()
+        .await
+        .unwrap();
+    let ran = sb.exec(line()).await.unwrap().run().await;
+    assert_eq!(ran.unwrap().stdout, "nano cat\n");
+}
+
+#[tokio::test]
 async fn a_shell_line_runs_in_the_shell_resolved_at_open_whatever_the_path() {
     let dir = temp_dir();
     let sb = open(&dir).await;

@@ -165,6 +165,9 @@ impl ToRig for Native {
         Ok(RigNative {
             item: self.item.clone(),
             fingerprint: self.fingerprint.to_rig()?,
+            baseline: self.baseline.clone(),
+            edited: self.edited,
+            blob_slot: self.blob_slot.clone().map(Into::into),
         })
     }
 }

@@ -59,6 +59,11 @@ fn description(shell: Option<&SandboxPath>) -> String {
 /// Runs `args.command` to its end, or until it has printed
 /// [`MAX_PRINTED`]: its output's tail, then how it ended.
 async fn bash(sb: &Sandbox, args: BashArgs) -> Out {
+    if args.timeout == Some(0) {
+        return Err(ToolExecutionError::invalid_args(
+            "`timeout` must be at least 1; leave it out to wait until the command ends",
+        ));
+    }
     let mut request = ExecRequest::shell(args.command).merge_stderr();
     let timeout = args.timeout.map(Duration::from_secs);
     if let Some(timeout) = timeout {
@@ -119,8 +124,8 @@ async fn bash(sb: &Sandbox, args: BashArgs) -> Out {
     Ok(out)
 }
 
-// Copied from rig-tools 0.46.0-rc.1 src/shell.rs (`SILENT`, `sent`,
-// `plain`; private there).
+// Copied from rig-tools 0.47.1 src/shell.rs (`SILENT`, `sent`, `plain`;
+// private there), `SILENT` naming keelrs's `timeout`.
 
 /// `line` without the terminal escape sequences in it, such as the colours
 /// a program prints even when its output is no terminal, or a link's or a
@@ -160,9 +165,9 @@ fn plain(line: &str) -> Cow<'_, str> {
 }
 
 /// What a timeout adds when the command printed nothing at all.
-const SILENT: &str = ". It printed nothing: a program whose output is not a terminal may hold \
-                      it back until it ends, so make it print as it goes (such as \
-                      `python3 -u` or `stdbuf -oL`) to see how far it got";
+const SILENT: &str = ". It printed nothing. If it should have, it may hold its output back when \
+                      that is not a terminal (`python3 -u` or `stdbuf -oL` make it print as it \
+                      goes); if it needs longer, give a larger `timeout`";
 
 /// The name of `signal` and what likely sent it.
 fn sent(signal: i32) -> (&'static str, &'static str) {
@@ -187,7 +192,7 @@ fn sent(signal: i32) -> (&'static str, &'static str) {
 }
 
 /// Most output one `bash` call lets a command print before stopping it, as
-/// rig-tools' shell does.
+/// rig-tools 0.46.0-rc.1's shell did (removed in 0.47).
 const MAX_PRINTED: usize = 10 * 1024 * 1024;
 
 /// The longest unfinished line held for its end; past it, a piece is taken
@@ -242,7 +247,7 @@ impl Tail {
         self.keep(&piece);
     }
 
-    // Copied from rig-tools 0.46.0-rc.1 src/shell.rs (`Kept::redact`).
+    // From rig-tools 0.46.0-rc.1 src/shell.rs (`Kept::redact`), removed in 0.47.
     /// `piece`, a line, with its secrets redacted ([`redact::text`]). A
     /// private key block spans lines: its first is redacted to its end, and
     /// the lines after it, through its end line, are left out.

@@ -51,7 +51,7 @@ pub(super) fn move_tool(seen: Seen) -> Tool {
 }
 
 /// Removes the file `args.path`, which `seen` then forgets.
-// The rules and wording are rig-tools 0.46.0-rc.1 src/delete.rs's.
+// The rules and wording are rig-tools 0.47.1 src/delete.rs's.
 async fn delete(sb: &Sandbox, seen: &Seen, args: DeleteArgs) -> Out {
     let sent = args.path.as_str();
     let held = sb.lock(sent).await.map_err(|e| fail(sent, e))?;
@@ -65,7 +65,8 @@ async fn delete(sb: &Sandbox, seen: &Seen, args: DeleteArgs) -> Out {
 }
 
 /// Moves the file `args.from` to `args.to`; what `seen` remembers of it moves too.
-// The rules and wording are rig-tools 0.46.0-rc.1 src/move_file.rs's.
+// The rules and wording are from rig-tools 0.46.0-rc.1 src/move_file.rs,
+// removed in 0.47.
 async fn move_file(sb: &Sandbox, seen: &Seen, args: MoveArgs) -> Out {
     let (sent_from, sent_to) = (args.from.as_str(), args.to.as_str());
     let held = match sb.lock_all([sent_from, sent_to]).await {
