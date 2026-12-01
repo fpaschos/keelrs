@@ -47,6 +47,10 @@ Every event of one agent instance, in the order they were recorded; it is named 
 same instance id under two agents is two streams.
 _Avoid_: Journal, session, log
 
+**Subscription**:
+Following one agent instance's event stream from a chosen point: first the events already recorded, then each new one as it is recorded. It does not change what the instance does, and many can follow one instance at once.
+_Avoid_: Watch, observer, listener, feed
+
 **Lease**:
 The right to write one agent instance's event stream, held by one runtime at a time until it is released or runs out;
 a runtime that has lost it writes nothing more to that stream.
