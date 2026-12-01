@@ -2,6 +2,7 @@
 //! timeout, and what Rig is answered with.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use rig_agent::run::{PendingToolCall, ToolAnswer};
 use rig_core::message::{ToolCall as RigToolCall, ToolFunction, ToolName, UserContent};
@@ -10,14 +11,16 @@ use rig_core::tool::feedback::{
 };
 use rig_core::tool::{ToolErrorKind, ToolExecutionError, ToolOutput, ToolResult};
 use serde_json::Value;
+use tokio::time::Instant;
 
-use super::history::ToolResultPart;
+use super::convert;
 use crate::Tool;
+use crate::event::ToolResult as ResultEvent;
 use crate::sandbox::Sandbox;
 use crate::tool::{Called, FailKind, Failed};
 
-/// A call's answer for Rig, and the result part Rig commits for it.
-pub(super) type Answered = (ToolAnswer, ToolResultPart);
+/// A call's answer for Rig, and the event that keeps its result.
+pub(super) type Answered = (ToolAnswer, ResultEvent);
 
 /// Runs one call with its pinned tool and answers it; a model mistake is an
 /// error result the model reads, never a failed run.
@@ -36,7 +39,8 @@ pub(super) async fn answer(
             else {
                 unreachable!("tool_result_message builds a tool result")
             };
-            return Ok((call.answer(None), part.into()));
+            let event = convert::tool_result(&part, Duration::ZERO, Some(FailKind::InvalidArgs))?;
+            return Ok((call.answer(None), event));
         }
         other => return Err(format!("unsupported tool call {other:?}")),
     };
@@ -45,10 +49,13 @@ pub(super) async fn answer(
         .get(&**exec.name())
         .ok_or_else(|| format!("tool \"{}\" was not declared this turn", exec.name()))?;
     let id = exec.id().wire().into_owned();
+    let started = Instant::now();
     let called = self::call(tool, exec.arguments(), id, sandbox).await;
+    let failure = called.as_ref().err().map(|f| f.kind);
     let result = result(called);
-    let part = exec.tool_call().answer(&result).into();
-    Ok((exec.answer(result), part))
+    let part = exec.tool_call().answer(&result);
+    let event = convert::tool_result(&part, started.elapsed(), failure)?;
+    Ok((exec.answer(result), event))
 }
 
 /// What Rig is answered with for `called`: a string is text, `()` empty

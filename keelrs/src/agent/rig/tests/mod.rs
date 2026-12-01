@@ -24,6 +24,7 @@ use crate::{Agent, AgentContext, InstanceId, Tool, ToolCall};
 
 mod call;
 mod connect;
+mod convert;
 mod structured;
 
 /// A run on "Go" of an agent on `mock/model` with no built-ins and `tools`,

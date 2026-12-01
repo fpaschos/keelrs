@@ -3,7 +3,7 @@
 Every shape keelrs serializes (stored events, `StoredEvent`, and later the bus, napi and flow shapes) follows one JSON style. A store keeps it, and JavaScript and YAML read it, so it is a contract that is hard to change once data exists. The rules:
 
 - **A. snake_case** for every name: types, tags, fields and enum values. Each serde enum sets `rename_all = "snake_case"` explicitly.
-- **B. Empty values are left out.** A field that is `None`, `false` or an empty list is not written, and a reader gets the default back: one `#[serde(skip_serializing_if = ...)]` per field (`Option::is_none`, `std::ops::Not::not`, `Vec::is_empty`) and one `#[serde(default)]` per struct, which derives `Default`. A value that is data stays, even when it looks empty, such as tool arguments `{}`.
+- **B. Empty values are left out (implicit presence, as in proto3).** A field that is `None`, `false` or an empty list is not written, and a reader gets the default back: one `#[serde(skip_serializing_if = ...)]` per field (`Option::is_none`, `std::ops::Not::not`, `Vec::is_empty`) and one `#[serde(default)]` per struct. When a reader must tell "not recorded" from the default, the field is an `Option` (explicit presence). A value that is data stays, even when it looks empty, such as tool arguments `{}`.
 - **C. No JSON cleanup after serde.** A shape that holds foreign data (tool arguments, instance data, structured values, provider items) is never walked to remove keys: there, `false` and `{}` have meaning, and a provider item carries a signature.
 - **D. Every enum has a tag key** (`type`, `outcome`, `unit`), never serde's default external form (`{"Ok": …}`).
 - **E. A payload is always a JSON object**, never `null`: a variant with no fields is an empty struct variant and writes `{}`.
@@ -26,4 +26,6 @@ Decided on [The agent instance's events](https://github.com/fpaschos/keelrs/issu
 - Mirror types and converters cost code at each third-party edge.
 - A missing `#[serde(default)]` makes short JSON unreadable; a round-trip test of each shape catches it.
 - Adding an optional field is safe; renaming or removing one is a schema change.
+- A field's default is part of the stored contract: old rows hold nothing for it, so it never changes.
+- SQL reads a missing key as `NULL`: a query on a stored flag uses `coalesce(json_extract(event, '$.is_error'), 0)`.
 - Shapes that exist before this ADR are not audited by it; each follows the rules when a ticket changes it.

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
@@ -15,11 +16,14 @@ use rig_core::catalog::Catalog;
 use rig_core::completion::message::turn_failure;
 use rig_core::completion::{
     CompletionRequest, CompletionResponse, Effort, GenerationOptions, Reasoning, ToolDefinition,
+    Usage,
 };
 use rig_core::message::{AssistantContent, Message as RigMessage, ToolName};
 use rig_core::operation::Completion;
+use tokio::time::Instant;
 
 use super::call::answer;
+use super::convert;
 use super::history::Message;
 use crate::agent::{SettledValue, TurnSetup};
 use crate::builtin::structured::{
@@ -134,17 +138,20 @@ impl Run {
     ) -> Result<(Vec<Event>, SettledValue), String> {
         // The last turn's tools, by name, and its sandbox.
         let mut pinned = None;
+        // The last model call's usage and time, for the answer it made.
+        let mut answered = None;
         let mut step = self.next_step()?;
         loop {
             step = match step {
                 AgentRunStep::CallModel {
                     prompt, history, ..
                 } => {
-                    pinned = Some(self.call_model(&prompt, &history).await?);
+                    let (tools, called) = self.call_model(&prompt, &history).await?;
+                    (pinned, answered) = (Some(tools), Some(called));
                     let next = self.next_step()?;
                     // Persist the answer, unless it is final: then it goes with the last events.
                     if !matches!(next, AgentRunStep::Done(_)) {
-                        let events = self.produced();
+                        let events = self.produced(answered.take())?;
                         if !events.is_empty() {
                             sink.persist(events).await;
                         }
@@ -165,12 +172,13 @@ impl Run {
                         })
                         .collect();
                     while let Some(answered) = running.next().await {
-                        let (answer, part) = answered?;
+                        let (answer, result) = answered?;
                         self.run.answer(answer).map_err(|e| e.to_string())?;
-                        let event = Event::ToolResult(part);
+                        let mut events = vec![Event::ToolResult(result)];
                         if running.is_empty() {
-                            // Rig committed the batch as one message; its event is decided in #47.
+                            // Rig committed the batch as one message: its results are stored already.
                             self.produced = self.run.messages().len();
+                            events.push(Event::ToolResultsCommitted {});
                             // A recorded result ends the dispatch once its whole batch
                             // has run: the last result goes with the last events.
                             if let Some(value) =
@@ -180,10 +188,10 @@ impl Run {
                                     text: String::new(),
                                     structured: Some(value),
                                 };
-                                return Ok((vec![event], value));
+                                return Ok((events, value));
                             }
                         }
-                        sink.persist(vec![event]).await;
+                        sink.persist(events).await;
                     }
                     self.next_step()?
                 }
@@ -193,7 +201,7 @@ impl Run {
                         structured: None,
                     };
                     // The final answer is a last event, stored with `settled`.
-                    return Ok((self.produced(), value));
+                    return Ok((self.produced(answered.take())?, value));
                 }
             };
         }
@@ -208,29 +216,42 @@ impl Run {
         })
     }
 
-    /// The run's messages not produced yet, as events.
-    fn produced(&mut self) -> Vec<Event> {
-        let messages = &self.run.messages()[self.produced..];
-        self.produced += messages.len();
-        messages
-            .iter()
-            .map(|m| Event::Message(m.clone().into()))
-            .collect()
+    /// The run's messages not produced yet, as events: the answer among
+    /// them takes `answered`, its call's usage and time. Fails on content
+    /// keelrs does not keep.
+    fn produced(&mut self, mut answered: Option<(Usage, Duration)>) -> Result<Vec<Event>, String> {
+        let mut events = Vec::new();
+        for message in &self.run.messages()[self.produced..] {
+            match message.as_ref() {
+                RigMessage::Assistant(reply) => {
+                    let (usage, elapsed) = answered.take().unwrap_or_default();
+                    let reply = convert::assistant(reply, &usage, elapsed)?;
+                    events.push(Event::AssistantMessage(reply));
+                }
+                RigMessage::User { content } => events.extend(convert::user(content)?),
+                RigMessage::System { .. } => {}
+            }
+        }
+        self.produced = self.run.messages().len();
+        Ok(events)
     }
 
     /// Sets up the turn and calls the model once, leaving its answer with the
-    /// run. Returns the turn's tools, by name, and its sandbox.
+    /// run. Returns the turn's tools, by name, and its sandbox, and the
+    /// call's usage and time.
     async fn call_model(
         &mut self,
         prompt: &RigMessage,
         history: &[Arc<RigMessage>],
-    ) -> Result<(Arc<HashMap<String, Tool>>, Sandbox), String> {
+    ) -> Result<((Arc<HashMap<String, Tool>>, Sandbox), (Usage, Duration)), String> {
         let turn = self.set_up_turn()?;
         let model = self.connect(&turn.model)?;
+        let started = Instant::now();
         let (response, policy) = call(model, &turn.spec, turn.definitions, prompt, history).await?;
+        let called = (response.usage, started.elapsed());
         self.accept(&response, policy)?;
         self.reask_if_text(&response)?;
-        Ok((turn.tools, turn.sandbox))
+        Ok(((turn.tools, turn.sandbox), called))
     }
 
     /// Runs the agent function again (ADR 0004) and builds the turn it declared.

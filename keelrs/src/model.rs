@@ -47,7 +47,8 @@ impl From<String> for Model {
 /// How much a model reasons before it answers, as Flue's `thinkingLevel`.
 ///
 /// Rig refuses a level the model does not list; the dispatch then settles as
-/// [`Outcome::Failed`](crate::Outcome::Failed).
+/// [`Outcome::Failed`](crate::Outcome::Failed). There is no token-budget
+/// level: Anthropic turns thinking off for a manual budget after a tool turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Thinking {
     /// No reasoning.

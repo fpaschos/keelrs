@@ -1,28 +1,29 @@
 //! One call through the crate-private `rig::call`, the seam `answer` runs it with:
 //! arguments, decode errors and timeouts no public seam reaches alone. And
-//! `answer`'s result part against the one Rig commits, which no public seam sees.
+//! `answer`'s kept result against the one Rig commits, which no public seam sees.
 
 use std::collections::{BTreeSet, HashMap};
 
-use rig_agent::run::{AgentRun, AgentRunStep, ModelTurn, TurnPolicy};
+use rig_agent::run::{AgentRun, AgentRunStep, ModelTurn, PendingToolCall, TurnPolicy};
 use rig_core::completion::{AssistantContent, AssistantMessage, Usage};
 use rig_core::message::{
-    Message as RigMessage, ToolCall as RigToolCall, ToolFunction, ToolName, UserContent,
+    CallId as RigCallId, Message as RigMessage, ToolCall as RigToolCall, ToolFunction, ToolName,
+    UserContent,
 };
 
 use super::super::call::answer;
+use super::super::convert::to_tool_result;
 use super::*;
 
-#[tokio::test]
-async fn a_malformed_calls_part_is_the_result_rig_commits() {
+/// A run whose model made the one `call`, and that call as the run hands it over.
+fn pending(call: RigToolCall) -> (AgentRun, PendingToolCall) {
     let mut run = AgentRun::new("Go").max_turns(2);
     assert!(matches!(
         run.next_step(),
         Ok(AgentRunStep::CallModel { .. })
     ));
-    let name = ToolName::new("lookup_order").unwrap();
-    let call = RigToolCall::from_wire("c1", ToolFunction::parse(name, "{\"order_id\":"));
-    let policy = TurnPolicy::new(BTreeSet::from(["lookup_order".to_owned()]), None, None).unwrap();
+    let tools = BTreeSet::from([call.function.name.to_string()]);
+    let policy = TurnPolicy::new(tools, None, None).unwrap();
     let turn = ModelTurn::new(
         AssistantMessage::default(),
         vec![AssistantContent::ToolCall(call)],
@@ -34,15 +35,24 @@ async fn a_malformed_calls_part_is_the_result_rig_commits() {
     let Ok(AgentRunStep::CallTools { mut calls }) = run.next_step() else {
         panic!("the run calls tools");
     };
-    let (answer, part) = answer(calls.pop().unwrap(), &HashMap::new(), &unused())
-        .await
-        .unwrap();
+    (run, calls.pop().unwrap())
+}
+
+#[tokio::test]
+async fn a_malformed_calls_part_is_the_result_rig_commits() {
+    let name = ToolName::new("lookup_order").unwrap();
+    let (mut run, call) = pending(RigToolCall::from_wire(
+        "c1",
+        ToolFunction::parse(name, "{\"order_id\":"),
+    ));
+    let (answer, part) = answer(call, &HashMap::new(), &unused()).await.unwrap();
     run.answer(answer).unwrap();
     let RigMessage::User { content } = run.messages().last().unwrap().as_ref() else {
         panic!("the run committed a user message");
     };
     let committed: Vec<_> = content.iter().collect();
-    assert_eq!(committed, [&UserContent::ToolResult(part.into())]);
+    let kept = to_tool_result(&part, RigCallId::from_wire("c1")).unwrap();
+    assert_eq!(committed, [&UserContent::ToolResult(kept)]);
 }
 
 #[tokio::test]
@@ -124,6 +134,26 @@ async fn a_call_past_its_timeout_fails_as_timed_out() {
             "tool \"slow\" timed out after 10ms"
         ))
     );
+}
+
+#[tokio::test]
+async fn a_timed_out_call_keeps_its_failure_kind_and_time() {
+    let name = ToolName::new("slow").unwrap();
+    let (_, call) = pending(RigToolCall::from_wire(
+        "c1",
+        ToolFunction::new(name, json!({})),
+    ));
+    let slow = Tool::host("slow", "Never finishes.", async |_: ToolCall<()>| {
+        std::future::pending::<Result<(), Infallible>>().await
+    })
+    .timeout(Duration::from_millis(10));
+    let tools = HashMap::from([("slow".to_owned(), slow)]);
+
+    let (_, kept) = answer(call, &tools, &unused()).await.unwrap();
+    let kept = serde_json::to_value(&kept).unwrap();
+    assert_eq!(kept["failure"], "timeout");
+    assert_eq!(kept["is_error"], true);
+    assert!(kept["elapsed_ms"].as_u64().unwrap() >= 10, "{kept}");
 }
 
 #[test]

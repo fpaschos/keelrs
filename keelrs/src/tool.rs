@@ -28,7 +28,8 @@ pub struct ToolCall<Args> {
 }
 
 /// Why a call failed, as keelrs keeps it; `agent::rig` maps it to Rig's kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum FailKind {
     InvalidArgs,
     NotFound,

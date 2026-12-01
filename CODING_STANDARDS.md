@@ -44,7 +44,7 @@ Tests follow the design, never shape it.
 Every type that serde writes to a store or a public shape follows [ADR 0010](docs/adr/0010-one-json-style-for-serialized-shapes.md). Flag a break that its ticket or an ADR does not give a reason for:
 
 - **A.** A name that is not snake_case, or a serde enum without an explicit `rename_all = "snake_case"`.
-- **B.** An optional field (`Option`, `bool`, list) without `skip_serializing_if`, or a struct with skipped fields and no `#[serde(default)]`.
+- **B.** An optional field (`Option`, `bool`, list) without `skip_serializing_if`, or a struct with skipped fields and no `#[serde(default)]`. A `bool` or list added to a shape that already has stored rows, where old rows must read as "not recorded", not as the default: it is an `Option`. A changed default of a stored field.
 - **C.** JSON cleaned after serde where it holds foreign data.
 - **D.** An enum in serde's external form, with no tag key.
 - **E.** A payload that can be `null`.

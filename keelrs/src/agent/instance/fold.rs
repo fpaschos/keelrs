@@ -9,7 +9,7 @@ use super::SettledValue;
 use crate::agent::rig::{self, Message};
 use crate::builtin::structured::StructuredSpec;
 use crate::event::Event;
-use crate::store::Seq;
+use crate::store::{self, Seq, StoreError};
 use crate::{DispatchId, Outcome};
 
 /// A dispatch stored and not yet settled.
@@ -37,12 +37,21 @@ pub(super) struct Folded {
 }
 
 impl Folded {
-    pub(super) fn apply(&mut self, seq: Seq, dispatch: Option<DispatchId>, event: Event) {
+    /// Folds `event`; fails on a stored message Rig refuses, which the
+    /// history cannot hold.
+    pub(super) fn apply(
+        &mut self,
+        seq: Seq,
+        dispatch: Option<DispatchId>,
+        event: Event,
+    ) -> Result<(), StoreError> {
         self.last = seq;
         // Idempotent: the front dispatch's first message or tool result sets
         // `started`; every later one sets it again, which changes nothing.
-        if matches!(event, Event::Message(_) | Event::ToolResult(_))
-            && let Some(first) = self.pending.front_mut()
+        if !matches!(
+            event,
+            Event::Created { .. } | Event::Dispatched { .. } | Event::Settled(_)
+        ) && let Some(first) = self.pending.front_mut()
             && Some(first.dispatch) == dispatch
         {
             first.started = true;
@@ -59,14 +68,18 @@ impl Folded {
                     });
                 }
             }
-            Event::Settled { result } => {
+            Event::Settled(settled) => {
                 if let Some(dispatch) = dispatch {
                     self.pending.retain(|a| a.dispatch != dispatch);
-                    self.settled.insert(dispatch, result);
+                    self.settled.insert(dispatch, settled.into());
                 }
             }
             // A message or tool result: the history the next run reads.
-            event => rig::record(&mut self.history, event),
+            event => {
+                rig::record(&mut self.history, &event)
+                    .map_err(|e| store::failed(format_args!("event {seq}: {e}")))?;
+            }
         }
+        Ok(())
     }
 }
