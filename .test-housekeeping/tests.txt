@@ -32,6 +32,7 @@ it::durable::a_second_runtime_is_held_off_until_the_first_drops
 it::durable::abort_settles_dispatches_it_has_not_recovered_yet
 it::durable::abort_with_nothing_running_does_nothing
 it::durable::other_data_for_a_stored_instance_conflicts_at_dispatch
+it::events::a_dispatch_with_one_tool_call_stores_the_catalog_in_order
 it::instance::a_later_runtimes_model_sees_the_history_the_first_one_stored
 it::instance::abort_stops_a_live_step_and_settles_it_as_aborted
 it::instance::an_aborted_dispatchs_open_tool_calls_are_answered_before_the_next_one
@@ -128,10 +129,14 @@ keelrs::agent::rig::tests::call::a_call_gets_its_arguments_and_id_and_settles_to
 keelrs::agent::rig::tests::call::a_call_past_its_timeout_fails_as_timed_out
 keelrs::agent::rig::tests::call::a_failed_call_reaches_rig_with_its_kind_and_message
 keelrs::agent::rig::tests::call::a_malformed_calls_part_is_the_result_rig_commits
+keelrs::agent::rig::tests::call::a_timed_out_call_keeps_its_failure_kind_and_time
 keelrs::agent::rig::tests::call::an_app_error_fails_the_call_as_other_with_its_message
 keelrs::agent::rig::tests::call::arguments_that_break_the_schema_are_invalid_args_and_the_tool_does_not_run
 keelrs::agent::rig::tests::call::arguments_the_schema_takes_but_that_do_not_decode_are_invalid_args
 keelrs::agent::rig::tests::connect::turns_that_declare_the_same_model_connect_it_once
+keelrs::agent::rig::tests::convert::a_usage_keeps_its_cost_and_an_answer_leaves_out_none
+keelrs::agent::rig::tests::convert::an_answer_comes_back_from_its_json_as_it_was
+keelrs::agent::rig::tests::convert::an_image_is_not_kept
 keelrs::agent::rig::tests::structured::a_failed_model_turn_is_not_re_asked_as_a_missing_result
 keelrs::builtin::tests::bash::bash_drops_terminal_escape_sequences
 keelrs::builtin::tests::bash::bash_keeps_the_last_2000_lines_and_says_how_many_were_cut

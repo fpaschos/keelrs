@@ -166,5 +166,5 @@ exclude_re = [
   # Overkill: tests the contract suite; only a backend that lets a released epoch renew shows it, a fake for this mutant alone.
   '^keelrs/src/store/testing\.rs:96:5: replace a_released_writer_cannot_renew with \(\)$',
   # Not worth pinning: a Debug string.
-  '^keelrs/src/tool\.rs:206:9: replace <impl fmt::Debug for Tool>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
+  '^keelrs/src/tool\.rs:207:9: replace <impl fmt::Debug for Tool>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
 ]
