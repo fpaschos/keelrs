@@ -19,16 +19,14 @@ use crate::event::ToolResult;
 use crate::sandbox::Sandbox;
 use crate::tool::{Called, FailKind, Failed};
 
-/// A call's answer for Rig, and the event that keeps its result.
-pub(super) type Answered = (RigToolAnswer, ToolResult);
-
-/// Runs one call with its pinned tool and answers it; a model mistake is an
-/// error result the model reads, never a failed run.
+/// Runs one call with its pinned tool and answers it, with the event that keeps
+/// its result; a model mistake is an error result the model reads, never a
+/// failed run.
 pub(super) async fn answer(
     call: RigPendingToolCall,
     tools: &HashMap<String, Tool>,
     sandbox: &Sandbox,
-) -> Result<Answered, String> {
+) -> Result<(RigToolAnswer, ToolResult), String> {
     let exec = match call {
         RigPendingToolCall::Execute(call) => call,
         // Arguments that are not a JSON object: Rig's default feedback asks for a retry.
