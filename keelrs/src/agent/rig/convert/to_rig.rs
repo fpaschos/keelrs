@@ -26,8 +26,8 @@ use serde_json::Value;
 use super::ToRig;
 use crate::Tool;
 use crate::event::{
-    AssistantMessage, AssistantPart, CallId, Citation, Fingerprint, Location, Native, Origin,
-    ResultPart, Source, Stop, ToolResult, Unit, UserPart, Within,
+    AssistantMessage, AssistantPart, Citation, Fingerprint, Location, Native, Origin, ResultPart,
+    Source, Stop, ToolResult, Unit, UserPart, Within,
 };
 use crate::model::Thinking;
 use crate::tool::{Called, FailKind};
@@ -126,7 +126,10 @@ impl ToRig for AssistantPart {
                     .invalid_arguments
                     .clone_from(&part.invalid_arguments);
                 let id = if part.local_id {
-                    rig_issued(&part.id)?
+                    // Rig gives no constructor from its UUID, only serde.
+                    serde_json::from_value(Value::String(part.id.to_string()))
+                        .map(RigCallId::Local)
+                        .map_err(|e| format!("call id `{}`: {e}", part.id))?
                 } else {
                     RigProviderCallId::new(part.id.to_string())
                         .map(RigCallId::Provider)
@@ -142,13 +145,6 @@ impl ToRig for AssistantPart {
             }),
         })
     }
-}
-
-/// A call id Rig issued: Rig gives no constructor from its UUID, only serde.
-fn rig_issued(id: &CallId) -> Result<RigCallId, String> {
-    serde_json::from_value(Value::String(id.to_string()))
-        .map(RigCallId::Local)
-        .map_err(|e| format!("call id `{id}`: {e}"))
 }
 
 impl ToRig for ResultPart {

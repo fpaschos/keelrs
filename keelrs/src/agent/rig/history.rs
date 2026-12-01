@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use derive_more::{From, Into};
+use derive_more::Into;
 use rig_core::conversation::pairing;
 use rig_core::message::{
     AssistantContent as RigAssistantContent, CallId as RigCallId, Message as RigMessage,
@@ -14,7 +14,7 @@ use super::convert::{self, ToRig as _};
 use crate::event::Event;
 
 /// One message of the history a run reads; opaque so Rig's type stays in this module.
-#[derive(Debug, Clone, From, Into)]
+#[derive(Debug, Clone, Into)]
 pub(crate) struct Message(Arc<RigMessage>);
 
 /// Adds a message or tool result to `history`, as the next run reads it;
