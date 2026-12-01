@@ -1,5 +1,6 @@
 //! keelrs → Rig: every [`ToRig`] impl.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use rig_core::completion::{
@@ -8,13 +9,12 @@ use rig_core::completion::{
 use rig_core::message::{
     Api as RigApi, AssistantContent as RigAssistantContent,
     AssistantMessage as RigAssistantMessage, CallId as RigCallId, Citation as RigCitation,
-    DocumentRange as RigDocumentRange, Fingerprint as RigFingerprint, Message as RigMessage,
-    Native as RigNative, Opaque as RigOpaque, Origin as RigOrigin,
-    ProviderCallId as RigProviderCallId, Reasoning as RigReasoning, Source as RigSource,
-    SourceLocation as RigSourceLocation, StopReason as RigStopReason, Text as RigText,
-    ToolCall as RigToolCall, ToolFunction as RigToolFunction, ToolName as RigToolName,
-    ToolResult as RigToolResult, ToolResultContent as RigToolResultContent,
-    UserContent as RigUserContent,
+    DocumentRange as RigDocumentRange, Fingerprint as RigFingerprint, Native as RigNative,
+    Opaque as RigOpaque, Origin as RigOrigin, ProviderCallId as RigProviderCallId,
+    Reasoning as RigReasoning, Source as RigSource, SourceLocation as RigSourceLocation,
+    StopReason as RigStopReason, Text as RigText, ToolCall as RigToolCall,
+    ToolFunction as RigToolFunction, ToolName as RigToolName, ToolResult as RigToolResult,
+    ToolResultContent as RigToolResultContent, UserContent as RigUserContent,
 };
 // Rig's answer to a tool call; `RigToolResult` is the message part that carries it.
 use rig_core::tool::{
@@ -32,14 +32,19 @@ use crate::event::{
 use crate::model::Thinking;
 use crate::tool::{Called, FailKind};
 
-/// Rig's user message for `content`.
-pub(in crate::agent::rig) fn user_to_rig(content: &[UserPart]) -> RigMessage {
-    RigMessage::User {
-        content: content
-            .iter()
-            .map(|UserPart::Text { text }| RigUserContent::Text(RigText::new(text.clone())))
-            .collect(),
-    }
+/// What Rig is answered with for `called`: a string is text, `()` empty
+/// text, any other value JSON, and a failure keeps its kind. By value: a
+/// tool's output can be large, so it is moved, not copied.
+pub(in crate::agent::rig) fn called_to_rig(called: Called) -> Result<RigToolOutcome, String> {
+    Ok(match called {
+        Ok(Value::String(text)) => RigToolOutcome::success(RigToolOutput::text(text)),
+        Ok(Value::Null) => RigToolOutcome::success(RigToolOutput::text("")),
+        Ok(value) => RigToolOutcome::success(RigToolOutput::json(value)),
+        Err(failed) => RigToolOutcome::failed(RigToolExecutionError::new(
+            failed.kind.to_rig()?,
+            failed.message,
+        )),
+    })
 }
 
 /// Rig's result for `result`, answering the call `id`: only the call it
@@ -67,21 +72,27 @@ fn citation_to_rig(citation: &Citation, text: &RigText) -> Result<RigCitation, S
     rig.span = citation
         .span
         .map(|span| {
-            let range = fit(span.start)?..fit(span.end)?;
-            text.span(range)
+            text.span(fit_range(span.start, span.end)?)
                 .ok_or_else(|| format!("citation span {span:?} does not fit its text"))
         })
         .transpose()?;
     Ok(rig)
 }
 
+impl ToRig for UserPart {
+    type Output = RigUserContent;
+    fn to_rig(&self) -> Result<RigUserContent, String> {
+        let Self::Text { text } = self;
+        Ok(RigUserContent::text(text.clone()))
+    }
+}
+
 impl ToRig for AssistantMessage {
     type Output = RigAssistantMessage;
     fn to_rig(&self) -> Result<RigAssistantMessage, String> {
-        let mut rig = RigAssistantMessage::new(self.content.to_rig()?);
-        rig.origin = self.origin.to_rig()?;
-        rig.stop = self.stop.to_rig()?;
-        Ok(rig)
+        Ok(RigAssistantMessage::new(self.content.to_rig()?)
+            .with_origin(self.origin.to_rig()?)
+            .with_stop(self.stop.to_rig()?))
     }
 }
 
@@ -225,9 +236,7 @@ impl ToRig for Source {
             } => RigSourceLocation::SearchResult {
                 index: *index,
                 source: source.clone(),
-                blocks: blocks
-                    .map(|b| Ok::<_, String>(fit(b.start)?..fit(b.end)?))
-                    .transpose()?,
+                blocks: blocks.map(|b| fit_range(b.start, b.end)).transpose()?,
             },
             Location::ToolOutput { id } => RigSourceLocation::ToolOutput { id: id.clone() },
         };
@@ -244,8 +253,8 @@ impl ToRig for Within {
     fn to_rig(&self) -> Result<RigDocumentRange, String> {
         Ok(match self.unit {
             Unit::Chars => RigDocumentRange::Chars(self.start..self.end),
-            Unit::Pages => RigDocumentRange::Pages(fit(self.start)?..fit(self.end)?),
-            Unit::Blocks => RigDocumentRange::Blocks(fit(self.start)?..fit(self.end)?),
+            Unit::Pages => RigDocumentRange::Pages(fit_range(self.start, self.end)?),
+            Unit::Blocks => RigDocumentRange::Blocks(fit_range(self.start, self.end)?),
         })
     }
 }
@@ -259,23 +268,6 @@ impl ToRig for Tool {
             &*self.description,
             (*self.schema).clone(),
         )))
-    }
-}
-
-/// What Rig is answered with for a call: a string is text, `()` empty
-/// text, any other value JSON, and a failure keeps its kind.
-impl ToRig for Called {
-    type Output = RigToolOutcome;
-    fn to_rig(&self) -> Result<RigToolOutcome, String> {
-        Ok(match self {
-            Ok(Value::String(text)) => RigToolOutcome::success(RigToolOutput::text(text.clone())),
-            Ok(Value::Null) => RigToolOutcome::success(RigToolOutput::text("")),
-            Ok(value) => RigToolOutcome::success(RigToolOutput::json(value.clone())),
-            Err(failed) => RigToolOutcome::failed(RigToolExecutionError::new(
-                failed.kind.to_rig()?,
-                failed.message.clone(),
-            )),
-        })
     }
 }
 
@@ -308,7 +300,8 @@ impl ToRig for Thinking {
     }
 }
 
-/// `n` as Rig's narrower type.
-fn fit<T: TryFrom<u64>>(n: u64) -> Result<T, String> {
-    T::try_from(n).map_err(|_| format!("{n} is out of range"))
+/// `start..end` in Rig's narrower type.
+fn fit_range<T: TryFrom<u64>>(start: u64, end: u64) -> Result<Range<T>, String> {
+    let fit = |n: u64| T::try_from(n).map_err(|_| format!("{n} is out of range"));
+    Ok(fit(start)?..fit(end)?)
 }

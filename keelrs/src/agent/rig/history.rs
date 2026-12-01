@@ -22,7 +22,8 @@ pub(crate) struct Message(Arc<RigMessage>);
 pub(crate) fn record(history: &mut Vec<Message>, event: &Event) -> Result<(), String> {
     match event {
         Event::UserMessage { content } => {
-            history.push(Message(Arc::new(convert::user_to_rig(content))))
+            let content = content.to_rig()?;
+            history.push(Message(Arc::new(RigMessage::User { content })));
         }
         Event::AssistantMessage(message) => {
             let message = RigMessage::Assistant(message.to_rig()?);

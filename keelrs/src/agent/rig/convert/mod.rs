@@ -12,8 +12,11 @@
 //!   build. Serde only rebuilds what Rig gives no constructor for
 //!   (fingerprints, Rig-issued call ids).
 //! - A Rig type is imported as `Rig…`; a keelrs type keeps its name.
-//! - A conversion that needs input from outside its value is a function,
-//!   `<type>_to_event(value, context)` or `<type>_to_rig(value, context)`.
+//! - A conversion is a function, `<type>_to_event` or `<type>_to_rig`, when
+//!   it needs input from outside its value (`tool_result_to_rig(result, id)`),
+//!   maps one value to many (`user_to_events`), moves a large value
+//!   (`called_to_rig`), or starts from a plain type that only the name explains
+//!   (`tool_name_to_rig(&str)`).
 //! - What a caller measures (`usage`, `elapsed_ms`, `failure`) is not in the
 //!   Rig value: the caller sets it over `.to_event()` with struct update.
 //! - On a Rig upgrade, check `rig_core::message` for new fields:
@@ -29,7 +32,7 @@ mod to_event;
 mod to_rig;
 
 pub(super) use to_event::user_to_events;
-pub(super) use to_rig::{tool_name_to_rig, tool_result_to_rig, user_to_rig};
+pub(super) use to_rig::{called_to_rig, tool_name_to_rig, tool_result_to_rig};
 
 /// A Rig value as keelrs keeps it.
 pub(super) trait ToEvent {

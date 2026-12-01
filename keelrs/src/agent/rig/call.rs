@@ -13,7 +13,7 @@ use rig_core::tool::feedback::{
 use serde_json::Value;
 use tokio::time::Instant;
 
-use super::convert::{self, ToEvent as _, ToRig as _};
+use super::convert::{self, ToEvent as _};
 use crate::Tool;
 use crate::event::ToolResult;
 use crate::sandbox::Sandbox;
@@ -55,7 +55,7 @@ pub(super) async fn answer(
     let started = Instant::now();
     let called = self::call(tool, exec.arguments(), id, sandbox).await;
     let failure = called.as_ref().err().map(|f| f.kind);
-    let result = called.to_rig()?;
+    let result = convert::called_to_rig(called)?;
     let part = exec.tool_call().answer(&result);
     let event = ToolResult {
         elapsed_ms: convert::millis(started.elapsed()),

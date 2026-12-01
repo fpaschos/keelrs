@@ -19,9 +19,8 @@ use rig_core::message::{
 use rig_core::tool::ToolErrorKind as RigToolErrorKind;
 
 use super::super::call::answer;
-use super::super::convert::{ToRig as _, tool_result_to_rig};
+use super::super::convert::{called_to_rig, tool_result_to_rig};
 use super::*;
-use crate::tool::Called;
 
 /// A run whose model made the one `call`, and that call as the run hands it over.
 fn pending(call: RigToolCall) -> (RigAgentRun, RigPendingToolCall) {
@@ -176,8 +175,7 @@ fn a_failed_call_reaches_rig_with_its_kind_and_message() {
         (FailKind::Timeout, RigToolErrorKind::Timeout),
         (FailKind::Other, RigToolErrorKind::Other),
     ] {
-        let called: Called = Err(Failed::new(kind, "why"));
-        let answered = called.to_rig().unwrap();
+        let answered = called_to_rig(Err(Failed::new(kind, "why"))).unwrap();
         let error = answered.error().expect("a failure");
         assert_eq!((error.kind(), error.message()), (rig, "why"));
     }

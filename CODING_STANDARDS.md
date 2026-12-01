@@ -53,9 +53,9 @@ Every type that serde writes to a store or a public shape follows [ADR 0010](doc
 
 ## Third-party edges
 
-A dependency's types stay behind one converter at its edge ([ADR 0004](docs/adr/0004-keelrs-drives-rigs-agentrun.md) rule 4; the convention is in `agent/rig/convert/mod.rs`). Flag:
+A dependency's types stay behind one converter at its edge ([ADR 0004](docs/adr/0004-keelrs-drives-rigs-agentrun.md) rule 4; the convention is in `agent/rig/convert/mod.rs`). Each module ADR 0004 rule 2 names is its own edge: `agent::rig` has the converter, while `builtin` and `sandbox::local` keep their own small mappings. Flag:
 
-- A conversion between a dependency's type and keelrs's outside that edge's converter module.
+- A conversion between a Rig type and a keelrs event or tool type in `agent::rig` outside `convert/`. A test double's own projection (`scripted.rs` to `testing::Request`) is not one.
 - A dependency's type imported without its prefix (`Rig…`) in its edge's module, or a keelrs type renamed to make room for one.
 - A `From` or `TryFrom` impl between keelrs and Rig types inside `agent::rig`, where `ToEvent` / `ToRig` apply.
 - A fold or cache that holds a dependency's values where other modules can see them, or one that is stored.
