@@ -6,11 +6,11 @@ use std::sync::Arc;
 use derive_more::{From, Into};
 use rig_core::conversation::pairing;
 use rig_core::message::{
-    AssistantContent, CallId as RigCallId, Message as RigMessage, ToolResult as RigToolResult,
-    UserContent,
+    AssistantContent as RigAssistantContent, CallId as RigCallId, Message as RigMessage,
+    ToolResult as RigToolResult, UserContent as RigUserContent,
 };
 
-use super::convert;
+use super::convert::{self, ToRig as _};
 use crate::event::Event;
 
 /// One message of the history a run reads; opaque so Rig's type stays in this module.
@@ -22,10 +22,10 @@ pub(crate) struct Message(Arc<RigMessage>);
 pub(crate) fn record(history: &mut Vec<Message>, event: &Event) -> Result<(), String> {
     match event {
         Event::UserMessage { content } => {
-            history.push(Message(Arc::new(convert::to_user(content))))
+            history.push(Message(Arc::new(convert::user_to_rig(content))))
         }
         Event::AssistantMessage(message) => {
-            let message = RigMessage::Assistant(convert::to_assistant(message)?);
+            let message = RigMessage::Assistant(message.to_rig()?);
             history.push(Message(Arc::new(message)));
         }
         Event::ToolResult(result) => {
@@ -40,7 +40,7 @@ pub(crate) fn record(history: &mut Vec<Message>, event: &Event) -> Result<(), St
                 .ok_or_else(|| {
                     format!("a tool result for `{}`, which no call made", result.call)
                 })?;
-            push_result(history, &calls, convert::to_tool_result(result, id)?);
+            push_result(history, &calls, convert::tool_result_to_rig(result, id)?);
         }
         _ => {}
     }
@@ -58,7 +58,7 @@ fn last_calls(history: &[Message]) -> Vec<RigCallId> {
                     .content
                     .iter()
                     .filter_map(|item| match item {
-                        AssistantContent::ToolCall(call) => Some(call.id.clone()),
+                        RigAssistantContent::ToolCall(call) => Some(call.id.clone()),
                         _ => None,
                     })
                     .collect(),
@@ -82,7 +82,7 @@ fn push_result(history: &mut Vec<Message>, order: &[RigCallId], part: RigToolRes
         history.last().map(|m| m.0.as_ref()),
         Some(RigMessage::User { content })
             if !content.is_empty()
-                && content.iter().all(|c| matches!(c, UserContent::ToolResult(_)))
+                && content.iter().all(|c| matches!(c, RigUserContent::ToolResult(_)))
     );
     if !results_last {
         history.push(Message(Arc::new(RigMessage::User {
@@ -95,9 +95,9 @@ fn push_result(history: &mut Vec<Message>, order: &[RigCallId], part: RigToolRes
         let mine = rank(&part.call);
         let at = content
             .iter()
-            .position(|c| matches!(c, UserContent::ToolResult(r) if rank(&r.call) > mine))
+            .position(|c| matches!(c, RigUserContent::ToolResult(r) if rank(&r.call) > mine))
             .unwrap_or(content.len());
-        content.insert(at, UserContent::ToolResult(part));
+        content.insert(at, RigUserContent::ToolResult(part));
     }
 }
 
@@ -109,5 +109,5 @@ pub(crate) fn close_pending(history: &[Message], why: &str) -> Vec<Event> {
     let RigMessage::User { content } = pairing::close_pending_with(&calls, why) else {
         unreachable!("close_pending_with builds a user message");
     };
-    convert::user(&content).expect("a closing result is text")
+    convert::user_to_events(&content).expect("a closing result is text")
 }

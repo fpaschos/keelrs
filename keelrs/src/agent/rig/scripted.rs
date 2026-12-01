@@ -6,14 +6,20 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use rig_core::completion::CompletionRequest;
-use rig_core::driver::{Exchange, Model, Opening, Transport};
-use rig_core::error::ProviderError;
-use rig_core::message::{
-    AssistantContent, Message as RigMessage, ToolCall, ToolFunction, ToolName, ToolResultContent,
-    UserContent,
+use rig_core::completion::CompletionRequest as RigCompletionRequest;
+use rig_core::driver::{
+    Exchange as RigExchange, Model as RigModel, Opening as RigOpening, Transport as RigTransport,
 };
-use rig_core::test_utils::{MockCompletionModel, MockFrame, MockScript, MockTurn};
+use rig_core::error::ProviderError as RigProviderError;
+use rig_core::message::{
+    AssistantContent as RigAssistantContent, Message as RigMessage, ToolCall as RigToolCall,
+    ToolFunction as RigToolFunction, ToolName as RigToolName,
+    ToolResultContent as RigToolResultContent, UserContent as RigUserContent,
+};
+use rig_core::test_utils::{
+    MockCompletionModel as RigMockCompletionModel, MockFrame as RigMockFrame,
+    MockScript as RigMockScript, MockTurn as RigMockTurn,
+};
 use serde_json::Value;
 
 use super::Connect;
@@ -32,7 +38,7 @@ struct State {
 
 #[derive(Debug)]
 enum Turn {
-    Reply(Box<MockTurn>),
+    Reply(Box<RigMockTurn>),
     /// A turn that never ends.
     Hang,
 }
@@ -40,17 +46,20 @@ enum Turn {
 impl Script {
     /// Adds a turn that replies with `text`.
     pub(crate) fn reply(&self, text: String) {
-        self.then(Turn::Reply(Box::new(MockTurn::text(text))));
+        self.then(Turn::Reply(Box::new(RigMockTurn::text(text))));
     }
 
     /// Adds a turn that calls each `(id, tool, arguments)`, in order; panics
     /// on a tool name a model cannot call.
     pub(crate) fn calls<const N: usize>(&self, calls: [(&str, &str, Value); N]) {
         let contents = calls.map(|(id, tool, arguments)| {
-            let name = ToolName::new(tool).expect("a tool name a model can call");
-            AssistantContent::ToolCall(ToolCall::from_wire(id, ToolFunction::new(name, arguments)))
+            let name = RigToolName::new(tool).expect("a tool name a model can call");
+            RigAssistantContent::ToolCall(RigToolCall::from_wire(
+                id,
+                RigToolFunction::new(name, arguments),
+            ))
         });
-        self.then(Turn::Reply(Box::new(MockTurn::from_contents(contents))));
+        self.then(Turn::Reply(Box::new(RigMockTurn::from_contents(contents))));
     }
 
     /// Adds a turn that never ends.
@@ -68,7 +77,7 @@ impl Script {
         let script = self.clone();
         Arc::new(move |model| {
             let (script, model) = (script.clone(), model.id.clone());
-            Ok(Model::new(MockScript::default(), Connection { script, model }).erase())
+            Ok(RigModel::new(RigMockScript::default(), Connection { script, model }).erase())
         })
     }
 
@@ -84,20 +93,24 @@ struct Connection {
     model: String,
 }
 
-impl Transport<MockScript> for Connection {
-    fn send(&self, request: CompletionRequest, exchange: Exchange) -> Opening<MockFrame> {
+impl RigTransport<RigMockScript> for Connection {
+    fn send(
+        &self,
+        request: RigCompletionRequest,
+        exchange: RigExchange,
+    ) -> RigOpening<RigMockFrame> {
         let turn = {
             let mut state = self.script.0.lock();
             state.requests.push(self::request(&self.model, &request));
             state.turns.pop_front()
         };
         match turn {
-            None => Opening::failed(ProviderError::Provider(
+            None => RigOpening::failed(RigProviderError::Provider(
                 "the scripted model has no turn left".to_owned(),
             )),
-            Some(Turn::Hang) => Opening::new(std::future::pending()),
+            Some(Turn::Hang) => RigOpening::new(std::future::pending()),
             // rig-core's runtime answers one turn; it takes no turns once built.
-            Some(Turn::Reply(turn)) => MockCompletionModel::from_turns([*turn])
+            Some(Turn::Reply(turn)) => RigMockCompletionModel::from_turns([*turn])
                 .transport
                 .send(request, exchange),
         }
@@ -105,7 +118,7 @@ impl Transport<MockScript> for Connection {
 }
 
 /// What `request` sent the declared `model`, as plain data.
-fn request(model: &str, request: &CompletionRequest) -> Request {
+fn request(model: &str, request: &RigCompletionRequest) -> Request {
     let mut instructions = None;
     let mut messages = Vec::new();
     for message in &request.chat_history {
@@ -131,17 +144,17 @@ fn request(model: &str, request: &CompletionRequest) -> Request {
     }
 }
 
-fn user_part(content: &UserContent) -> String {
+fn user_part(content: &RigUserContent) -> String {
     match content {
-        UserContent::Text(text) => text.text.clone(),
-        UserContent::ToolResult(result) => {
+        RigUserContent::Text(text) => text.text.clone(),
+        RigUserContent::ToolResult(result) => {
             let text: String = result
                 .content
                 .iter()
                 .map(|c| match c {
-                    ToolResultContent::Text(t) => t.text.clone(),
-                    ToolResultContent::Json { value } => value.to_string(),
-                    image @ ToolResultContent::Image(_) => format!("{image:?}"),
+                    RigToolResultContent::Text(t) => t.text.clone(),
+                    RigToolResultContent::Json { value } => value.to_string(),
+                    image @ RigToolResultContent::Image(_) => format!("{image:?}"),
                 })
                 .collect();
             let kind = if result.is_error { "error" } else { "result" };
@@ -151,10 +164,10 @@ fn user_part(content: &UserContent) -> String {
     }
 }
 
-fn assistant_part(content: &AssistantContent) -> String {
+fn assistant_part(content: &RigAssistantContent) -> String {
     match content {
-        AssistantContent::Text(text) => text.text.clone(),
-        AssistantContent::ToolCall(call) => format!("call:{}", call.function.name),
+        RigAssistantContent::Text(text) => text.text.clone(),
+        RigAssistantContent::ToolCall(call) => format!("call:{}", call.function.name),
         other => format!("{other:?}"),
     }
 }

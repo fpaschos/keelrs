@@ -7,12 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use rig_core::tool::ToolErrorKind;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::call::result;
 use super::*;
 use crate::agent::TurnSetup;
 use crate::builtin::Caches;

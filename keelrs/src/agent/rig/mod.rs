@@ -1,9 +1,11 @@
-//! The Rig integration: steps one Rig `AgentRun` per dispatch; the only module where Rig types appear (ADR 0004).
+//! The Rig integration: steps one Rig `AgentRun` per dispatch. With `builtin`
+//! and `sandbox::local`, one of the private modules where Rig types appear
+//! (ADR 0004 rule 2).
 //!
 //! Each turn's tools go to the model and stay pinned for the `CallTools`
 //! step that follows its model call (How a tool call runs).
 //!
-//! `convert.rs` converts Rig's messages to events and back; `history.rs`
+//! `convert/` converts between Rig's types and keelrs's, both ways; `history.rs`
 //! holds the messages a run accepted; `run.rs` the run;
 //! `call.rs` how one tool call runs; `scripted.rs` the scripted model
 //! behind `keelrs::testing`.

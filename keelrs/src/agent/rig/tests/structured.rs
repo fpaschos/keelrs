@@ -2,8 +2,10 @@
 //! scripted model: `ScriptedModel` cannot end a turn by its length, so this
 //! needs the private `Run` and a `Connect` of its own.
 
-use rig_core::completion::FinishReason;
-use rig_core::test_utils::{MockCompletionModel, MockTurn};
+use rig_core::completion::FinishReason as RigFinishReason;
+use rig_core::test_utils::{
+    MockCompletionModel as RigMockCompletionModel, MockTurn as RigMockTurn,
+};
 
 use super::*;
 use crate::builtin::structured::{FINISH_STRUCTURED, StructuredSpec};
@@ -17,9 +19,9 @@ struct Plan {
 
 #[tokio::test]
 async fn a_failed_model_turn_is_not_re_asked_as_a_missing_result() {
-    let model = MockCompletionModel::from_turns([
-        MockTurn::text("").with_finish_reason(FinishReason::Length),
-        MockTurn::tool_call("c1", FINISH_STRUCTURED, json!({"steps": []})),
+    let model = RigMockCompletionModel::from_turns([
+        RigMockTurn::text("").with_finish_reason(RigFinishReason::Length),
+        RigMockTurn::tool_call("c1", FINISH_STRUCTURED, json!({"steps": []})),
     ]);
     let mock = model.clone();
     let run = mock_run(
