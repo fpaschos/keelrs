@@ -10,6 +10,19 @@ async fn read_shows_a_whole_file() {
 }
 
 #[tokio::test]
+async fn read_of_a_file_that_is_not_utf8_says_it_is_not_a_text_file() {
+    let fx = Fixture::new().await;
+    fx.dir
+        .child("logo.png")
+        .write_binary(&[0x89, 0xff, 0xfe])
+        .unwrap();
+    assert_eq!(
+        fx.read("logo.png", None, None).await,
+        "Err: logo.png is not a text file (not UTF-8)"
+    );
+}
+
+#[tokio::test]
 async fn read_of_a_missing_file_is_not_found_and_names_the_path_it_was_given() {
     let fx = Fixture::new().await;
     let args = json!({"path": "src/missing.rs"});

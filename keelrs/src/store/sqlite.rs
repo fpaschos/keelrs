@@ -211,3 +211,47 @@ fn signed(n: u64) -> Result<i64> {
 fn millis(ttl: Duration) -> Result<i64> {
     i64::try_from(ttl.as_millis()).map_err(failed)
 }
+
+#[cfg(test)]
+mod tests {
+    use assert_fs::TempDir;
+
+    use super::super::{Seq, Store};
+    use crate::InstanceId;
+    use crate::event::{AssistantMessage, Cost, Event, Usage};
+
+    /// A cost that serde_json reads back 1 ulp off without its
+    /// `float_roundtrip` feature (`0.1 + 0.2` reads back equal either way).
+    const COST: f64 = 0.109_578_605_985_494_63;
+
+    #[tokio::test]
+    async fn a_float_cost_reads_back_from_the_file_equal() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::sqlite(dir.path().join("keel.db")).await.unwrap();
+        let id = InstanceId::new("costs");
+        let epoch = store.acquire("costs", &id).await.unwrap();
+        let answer = AssistantMessage {
+            usage: Some(Usage {
+                cost: Some(Cost {
+                    total: COST,
+                    ..Cost::default()
+                }),
+                ..Usage::default()
+            }),
+            ..AssistantMessage::default()
+        };
+
+        let event = Event::AssistantMessage(answer.clone());
+        store
+            .append("costs", &id, epoch, Seq::default(), &[(None, event)])
+            .await
+            .unwrap();
+        let stored = store.read("costs", &id, Seq::default()).await.unwrap();
+
+        let [stored] = <[_; 1]>::try_from(stored).unwrap();
+        let Event::AssistantMessage(read) = Event::of(stored).unwrap() else {
+            panic!("an assistant message");
+        };
+        assert_eq!(read, answer);
+    }
+}

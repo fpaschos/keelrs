@@ -175,6 +175,15 @@ pub(crate) struct Native {
     pub(crate) item: Value,
     /// The block's fingerprint when it was decoded; an edited block no longer matches.
     pub(crate) fingerprint: Fingerprint,
+    /// The call as it was decoded, when it holds floats: what an edit is told by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) baseline: Option<Value>,
+    /// Whether the block was edited after it was decoded.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) edited: bool,
+    /// Where `item` keeps its reasoning blob, as a JSON pointer such as `/signature`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) blob_slot: Option<String>,
 }
 
 /// Which wire, provider and model produced an answer.

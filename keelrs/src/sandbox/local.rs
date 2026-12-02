@@ -13,7 +13,8 @@ use std::time::Duration;
 use futures::SinkExt as _;
 use futures::channel::{mpsc, oneshot};
 use process_wrap::tokio::{ChildWrapper, CommandWrap, ProcessSession};
-use rig_tools::workspace::{Listing, Local, Workspace as _};
+use rig_tools::process::NON_INTERACTIVE;
+use rig_tools::workspace::{Listing, Local, Observation, Workspace as _};
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWriteExt as _, BufReader};
 use tokio::net::unix::pipe;
 use tokio::task::JoinHandle;
@@ -90,8 +91,10 @@ impl LocalBuilder {
     /// Sets `name` to `value` for every command, over the host variables
     /// (the allowlist `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`,
     /// `LC_*`, `TZ`, `TERM`, `TMPDIR`, or all of them with
-    /// [`inherit_env`](Self::inherit_env)) and the default
-    /// `GIT_TERMINAL_PROMPT=0`.
+    /// [`inherit_env`](Self::inherit_env)) and the defaults that keep a
+    /// command from waiting on a person: `GIT_TERMINAL_PROMPT=0`; an editor
+    /// that fails at once in `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `EDITOR`
+    /// and `VISUAL`; and `cat` in `PAGER`, `GIT_PAGER` and `GH_PAGER`.
     #[must_use]
     pub fn env(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.push((name.into(), Some(value.into())));
@@ -131,7 +134,8 @@ impl LocalBuilder {
                     || name.starts_with("LC_")
             })
             .collect();
-        env.push(("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()));
+        let quiet = NON_INTERACTIVE.map(|(name, value)| (name.to_owned(), Some(value.to_owned())));
+        apply(&mut env, quiet.into());
         apply(&mut env, self.env);
         Ok(Sandbox::new(LocalBackend { env, shell }, root))
     }
@@ -194,7 +198,7 @@ impl SandboxBackend for LocalBackend {
         let at = host(path);
         let held = rig_core::tool::ContentHash(held.0);
         blocking("write_if", path.to_string(), move || {
-            let now = Local.write_if(&at, &bytes, &held)?;
+            let now = Local.write_if(&at, &bytes, Some(&held))?;
             Ok(now.map(|now| Contents {
                 bytes: now.bytes,
                 size: now.size,
@@ -226,12 +230,13 @@ impl SandboxBackend for LocalBackend {
     async fn list(&self, root: &SandboxPath, glob: Option<&str>) -> Result<Vec<SandboxPath>> {
         let at = host(root);
         let glob = glob.map(str::to_owned);
-        let files = blocking("list", root.to_string(), move || {
+        let listed = blocking("list", root.to_string(), move || {
             Local.files(&at, glob.as_deref(), Listing::All)
         })
         .await?;
         // A name that is not UTF-8 has no `SandboxPath`, so it is left out.
-        Ok(files
+        Ok(listed
+            .files
             .iter()
             .filter_map(|file| sandbox_path("list", file).ok())
             .collect())
@@ -240,7 +245,7 @@ impl SandboxBackend for LocalBackend {
     async fn canonical(&self, path: &SandboxPath) -> Result<SandboxPath> {
         let at = host(path);
         let canonical = blocking("canonical", path.to_string(), move || {
-            Ok(Local.canonical(&dangling_target(Local.canonical(&at))))
+            Ok(Local.canonical(&at))
         })
         .await?;
         sandbox_path("canonical", &canonical)
@@ -250,7 +255,14 @@ impl SandboxBackend for LocalBackend {
         let at: Vec<PathBuf> = paths.iter().map(host).collect();
         let count = paths.len();
         blocking("read_files", String::new(), move || {
-            Ok(Local.read_files(&at, limit))
+            Ok(Local
+                .read_files(&at, limit)
+                .into_iter()
+                .map(|read| match read {
+                    Observation::Found(bytes) => Some(bytes),
+                    _ => None,
+                })
+                .collect())
         })
         .await
         .unwrap_or_else(|_| vec![None; count])
@@ -423,22 +435,6 @@ impl Drop for Group {
             self.child.start_kill().ok();
         }
     }
-}
-
-/// Where `path` leads when it is a dangling link, which `Local.canonical`
-/// leaves as it is: the end of its chain of links, where a write creates
-/// the file. Any other path as it is.
-fn dangling_target(path: PathBuf) -> PathBuf {
-    /// Linux's own limit on links followed in one lookup.
-    const MAX_HOPS: usize = 40;
-    let mut target = path;
-    for _ in 0..MAX_HOPS {
-        let Ok(link) = std::fs::read_link(&target) else {
-            break;
-        };
-        target = target.parent().unwrap_or(Path::new("/")).join(link);
-    }
-    target
 }
 
 /// Sends what `pipe` prints in whole lines, all those one read brings, or

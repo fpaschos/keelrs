@@ -124,9 +124,19 @@ impl ToEvent for RigAssistantContent {
 impl ToEvent for RigNative {
     type Output = Native;
     fn to_event(&self) -> Result<Native, String> {
+        let Self {
+            item,
+            fingerprint,
+            baseline,
+            edited,
+            blob_slot,
+        } = self;
         Ok(Native {
-            item: self.item.clone(),
-            fingerprint: self.fingerprint.to_event()?,
+            item: item.clone(),
+            fingerprint: fingerprint.to_event()?,
+            baseline: baseline.clone(),
+            edited: *edited,
+            blob_slot: blob_slot.as_deref().map(str::to_owned),
         })
     }
 }

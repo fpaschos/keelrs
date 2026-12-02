@@ -18,9 +18,8 @@ use rig_core::DynModel as RigDynModel;
 use rig_core::catalog::Catalog as RigCatalog;
 use rig_core::completion::message::turn_failure;
 use rig_core::completion::{
-    CompletionRequest as RigCompletionRequest, CompletionResponse as RigCompletionResponse,
-    GenerationOptions as RigGenerationOptions, ToolDefinition as RigToolDefinition,
-    Usage as RigUsage,
+    CompletionResponse as RigCompletionResponse, GenerationOptions as RigGenerationOptions,
+    ToolDefinition as RigToolDefinition, Usage as RigUsage,
 };
 use rig_core::message::{AssistantContent as RigAssistantContent, Message as RigMessage};
 use rig_core::operation::Completion as RigCompletion;
@@ -393,11 +392,19 @@ async fn call(
     history: &[Arc<RigMessage>],
 ) -> Result<(RigCompletionResponse, RigTurnPolicy), String> {
     let capabilities = &model.capabilities().completion;
-    let prepared = prepare_request(spec, capabilities, history, definitions, None, None)
-        .map_err(|e| e.to_string())?;
+    let prepared = prepare_request(
+        spec,
+        capabilities,
+        prompt.clone(),
+        history,
+        definitions,
+        None,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
     let policy = prepared.policy.clone();
     let response = model
-        .call(prepared.apply(RigCompletionRequest::new(prompt.clone())))
+        .call(prepared.request)
         .await
         .map_err(|e| e.to_string())?;
     Ok((response, policy))

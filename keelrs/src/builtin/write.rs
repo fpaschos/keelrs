@@ -70,7 +70,7 @@ enum Before {
 }
 
 /// `write`'s reply for `path`, which held `before`.
-// Copied from rig-tools 0.46.0-rc.1 src/write.rs (`wrote`), over `Before`.
+// Copied from rig-tools 0.47.1 src/write.rs (`wrote`), over `Before`.
 fn wrote(path: &str, before: Before) -> String {
     match before {
         Before::Nothing => format!("Created {path}."),

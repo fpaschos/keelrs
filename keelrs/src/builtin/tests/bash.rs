@@ -99,15 +99,35 @@ async fn bash_past_its_timeout_is_stopped() {
         "started\n[timed out after 1s and was stopped]"
     );
     assert_eq!(
-        fx.bash("sleep 1", Some(0)).await,
-        format!("[timed out after 0s and was stopped{SILENT}]")
+        fx.bash("sleep 1", None).await,
+        "[exit code 0]",
+        "no `timeout` waits until the command ends"
+    );
+}
+
+#[tokio::test]
+async fn bash_with_a_zero_timeout_fails_and_runs_nothing() {
+    let fx = Fixture::new().await;
+    assert_eq!(
+        fx.bash("touch ran", Some(0)).await,
+        "Err: `timeout` must be at least 1; leave it out to wait until the command ends"
+    );
+    assert!(!fx.exists("ran"));
+}
+
+#[tokio::test]
+async fn bash_that_prints_nothing_before_its_timeout_says_why_it_may_be_silent() {
+    let fx = Fixture::new().await;
+    assert_eq!(
+        fx.bash("sleep 5", Some(1)).await,
+        format!("[timed out after 1s and was stopped{SILENT}]")
     );
 }
 
 /// What a timed-out `bash` adds when the command printed nothing.
-const SILENT: &str = ". It printed nothing: a program whose output is not a terminal may hold \
-                      it back until it ends, so make it print as it goes (such as `python3 -u` \
-                      or `stdbuf -oL`) to see how far it got";
+const SILENT: &str = ". It printed nothing. If it should have, it may hold its output back when \
+                      that is not a terminal (`python3 -u` or `stdbuf -oL` make it print as it \
+                      goes); if it needs longer, give a larger `timeout`";
 
 #[tokio::test]
 async fn bash_names_the_signal_that_ended_a_command_and_what_likely_sent_it() {

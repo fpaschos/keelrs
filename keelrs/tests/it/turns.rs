@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use keelrs::sandbox::Sandbox;
 use keelrs::testing::ScriptedModel;
 use keelrs::{Agent, AgentContext, Tool, ToolCall};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Barrier;
 
 use crate::support::{
-    agent, ask, clock, instance, last_results, lookup_order, open, reason, sandboxed_agent,
-    scripted, temp_dir, tool_names,
+    agent, ask, clock, first_request, instance, last_results, lookup_order, open, reason,
+    sandboxed_agent, scripted, temp_dir, tool_names,
 };
 
 #[tokio::test]
@@ -128,6 +130,30 @@ async fn use_tools_declares_each_tool_in_order_by_reference() {
         tool_names(&model.requests()[0]),
         ["lookup_order", "current_time"]
     );
+}
+
+/// Arguments declared out of alphabetical order.
+#[derive(Deserialize, JsonSchema)]
+#[expect(dead_code, reason = "only the schema is read")]
+struct Transfer {
+    to: String,
+    amount: u64,
+}
+
+#[tokio::test]
+async fn a_tools_parameters_keep_their_declared_order() {
+    let tool = Tool::host("transfer", "Move money.", async |_: ToolCall<Transfer>| {
+        Ok::<_, Infallible>("sent")
+    });
+    let agent = agent(move |cx| cx.use_tool(tool.clone())).await;
+    let request = first_request(&agent).await;
+    let properties: Vec<&str> = request.tools[0]["parameters"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(properties, ["to", "amount"]);
 }
 
 #[tokio::test]

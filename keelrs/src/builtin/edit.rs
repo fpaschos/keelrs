@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rig_core::tool::{FileChange, HunkLine, ToolExecutionError, content_hash};
 use rig_tools::edit::{Applied, apply};
-use rig_tools::{Seen, clip};
+use rig_tools::{Seen, excerpt};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -107,7 +107,7 @@ async fn edit(sb: &Sandbox, seen: &Seen, args: EditArgs) -> Out {
 
 /// `refusal` worded for a file `path` that changed since it was last read:
 /// an `old_text` not found asks for a new read, without the closest text.
-// Copied from rig-tools 0.46.0-rc.1 src/edit.rs (`not_found`): its
+// Copied from rig-tools 0.47.1 src/edit.rs (`not_found`): its
 // `apply_to(.., changed)` is private, so `apply`'s refusal is reworded.
 fn stale(path: &str, refusal: &ToolExecutionError) -> ToolExecutionError {
     let what = "`old_text` was not found, not even ignoring trailing whitespace";
@@ -135,8 +135,9 @@ fn stale(path: &str, refusal: &ToolExecutionError) -> ToolExecutionError {
     )
 }
 
-// Copied from rig-tools 0.46.0-rc.1 src/edit.rs (private there): the edit
-// reply, from here to the end of the file.
+// Copied from rig-tools 0.47.1 src/edit.rs (private there): the edit
+// reply, from here to the end of the file. `around` keeps 0.46.0-rc.1's
+// plain cut: 0.47's mark of where the change is waits for `Excerpt::mark`.
 
 const MAX_LISTED: usize = 8;
 const MAX_CLOSEST_CHARS: usize = 300;
@@ -195,7 +196,7 @@ fn around(text: &str, places: &[Place]) -> String {
                 continue;
             }
             out.push('\n');
-            out.push_str(clip(line, MAX_CLOSEST_CHARS));
+            out.push_str(excerpt(line, None, MAX_CLOSEST_CHARS).kept());
             shown += 1;
         }
     }
