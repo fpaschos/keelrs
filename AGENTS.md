@@ -36,7 +36,7 @@ Change manifests and dependencies only through `cargo`, never by hand-editing `C
 - `keelrs` in an example: hand-write `keelrs.workspace = true`; `cargo add` fails on it.
 - New crates or examples: `cargo new` / `cargo init` (e.g. `cargo new --vcs none examples/<name>`).
 - Lock file: `cargo update` / `cargo generate-lockfile`.
-- Upgrades: `cargo outdated -R` to see what's behind; `cargo upgrade --pinned` (from `cargo-edit`, installed) to raise the pins, `--dry-run` first, `--incompatible` for breaking bumps; `cargo set-version` for crate versions.
+- Upgrades: `cargo upgrade --pinned --incompatible allow --dry-run` (from `cargo-edit`, installed) to see what's behind (`cargo outdated` reports an `=` pin as current); drop `--dry-run` to raise the pins; `cargo set-version` for crate versions. A version younger than the 14-day cooldown (ADR 0001) fails the next resolve: lower its pin to the version the error suggests.
 - Two workspaces: the root and `examples/` (own `Cargo.lock`). Run each command for both, the second with `--manifest-path examples/Cargo.toml`.
 - If a change has no `cargo` command (e.g. workspace lints or `[workspace.package]`), ask the user before editing the manifest by hand.
 

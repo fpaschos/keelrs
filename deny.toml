@@ -4,7 +4,8 @@
 all-features = true
 
 [advisories]
-# defaults: vulnerabilities and unsound (direct) fail, yanked warns, unmaintained = "all"
+# defaults: vulnerabilities and unsound (direct) fail, unmaintained = "all"
+yanked = "deny" # a version pulled from crates.io, often for a reason, fails
 
 [licenses]
 allow = ["Apache-2.0", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"]
@@ -24,6 +25,20 @@ allow-wildcard-paths = true # examples' path dependency on keelrs
 [bans.workspace-dependencies]
 duplicates = "deny"
 unused = "deny"
+
+# The crates allowed to run code at build time: each one that runs a build
+# script in a build of either workspace today. A new build script fails the
+# check until someone reads it and adds the crate. To list them again, empty
+# this list and run `cargo deny check bans` in both workspaces.
+[bans.build]
+allow-build-scripts = [
+  "anyhow", "aws-lc-rs", "aws-lc-sys", "crossbeam-deque", "crossbeam-epoch", "crossbeam-utils",
+  "encoding_rs", "getrandom", "httparse", "icu_normalizer_data",
+  "icu_properties_data", "inotify-sys", "jni", "jni-macros", "keelrs", "libc", "libsqlite3-sys",
+  "mime_guess", "nix", "num-traits", "parking_lot_core", "proc-macro2", "quote", "ref-cast",
+  "rustix", "rustls", "rustversion", "serde", "serde_core", "serde_json",
+  "system-configuration-sys", "thiserror", "wasm-bindgen", "wasm-bindgen-shared", "zmij",
+]
 
 [sources]
 unknown-registry = "deny"
