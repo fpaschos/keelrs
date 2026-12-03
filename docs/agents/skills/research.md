@@ -5,5 +5,5 @@
 - Start the file with the date and the version of each source.
 - Commit with `/commit`. Use the subject `docs(research): <topic>`.
 - Push the branch. Do not open a PR. The branch stays unmerged.
-- Add one row to the top of the table in the research index, issue #132: date, linked topic, branch, issue.
-- The research is done when the branch is pushed and its row is in #132.
+- Add one row to the top of the table in the research index (see [issue-tracker.md](../issue-tracker.md#research-index)): date, linked topic, branch, issue.
+- The research is done when the branch is pushed and its row is in the research index.
