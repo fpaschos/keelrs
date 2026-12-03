@@ -54,3 +54,11 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+## Research index
+
+The **research index** is one open, pinned issue titled `Research index`. Its body is a table with one row for each `research/<topic>` branch, newest first: date, linked topic, branch, issue. It stays open when research issues close.
+
+- **Find it**: `gh issue list --state open --search 'in:title "Research index"' --json number`.
+- **Add a row**: `gh issue view <n> --json body -q .body > body.md`, put the row under the table header, then `gh issue edit <n> --body-file body.md`.
+- **No index yet**: `gh issue create --title "Research index"`, then `gh issue pin <n>`.
