@@ -1,35 +1,15 @@
 # Domain Docs
 
-How the engineering skills should consume this repo's domain documentation when exploring the codebase.
-
-## Layout: single-context
-
-One glossary and one ADR folder at the repo root, shared by the `keelrs` crate and `examples/`:
-
-```
-/
-├── GLOSSARY.md
-├── docs/adr/
-│   └── 0001-<decision>.md
-├── keelrs/
-└── examples/
-```
-
-## Before exploring, read these
-
-- **`GLOSSARY.md`** at the repo root.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in.
-
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill creates them lazily when terms or decisions actually get resolved.
+One glossary, `GLOSSARY.md`, and one ADR folder, `docs/adr/`, at the repo root serve both `keelrs/` and `examples/`. Read the glossary, and the ADRs that touch the area you work in, before you explore.
 
 ## Use the glossary's vocabulary
 
-When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `GLOSSARY.md`. Don't drift to synonyms the glossary explicitly avoids.
+When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as `GLOSSARY.md` defines it. Don't drift to synonyms the glossary lists under _Avoid_.
 
-If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
+A concept the glossary lacks means one of two things: you are inventing language the project doesn't use (reconsider), or there is a real gap (note it for `/domain-modeling`).
 
 ## Flag ADR conflicts
 
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
+If your output contradicts an ADR, say so explicitly rather than override it silently:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts ADR <n> (<title>), but worth reopening because…_

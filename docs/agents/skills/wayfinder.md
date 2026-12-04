@@ -1,10 +1,8 @@
 # Wayfinder in keelrs
 
-Review rules are in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
-
 ## The loop
 
-Grill → task → implement → review, then the next grilling. A grilling's task is worked before the next grilling starts; the open grillings wait on it. Work a `wayfinder:task` with `/implement`, so `/code-review` runs on it.
+Grill → task → implement → review, then the next grilling. A grilling's task is worked before the next grilling starts; the open grillings wait on it. In keelrs a `wayfinder:task` is a build ticket, not manual work: this overrides the skill. Work it with `/implement`, so `/code-review` runs on it.
 
 ## The task ticket
 
@@ -19,7 +17,3 @@ The task body is the spec: standalone and the single source. The grilling's reso
 - a last line `Open: none`. A task with an open question goes back to its grilling.
 
 A feature's last ticket is a task on the real codebase. A prototype comes first only for a new API whose Rust ergonomics are untested.
-
-## Review
-
-A metric that misses the ticket's target in the wrong direction is a question to the user before the merge.
