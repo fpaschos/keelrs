@@ -2,7 +2,7 @@
 # Run the checks (fmt, clippy, test, deny) in both workspaces.
 #   usage: scripts/checks.sh [--if-changed]
 # --if-changed: skip when no Rust-relevant file differs from HEAD (staged or
-# not); the home's pre-commit hook passes it. fmt runs first: when it fails,
+# not), for a pre-commit check. fmt runs first: when it fails,
 # the slow checks are skipped. Exits 1 with the failed checks and the last 80
 # lines of output.
 

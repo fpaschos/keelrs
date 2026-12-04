@@ -4,14 +4,15 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## Layout: single-context
 
-One glossary and one ADR folder at the repo root, shared by every crate in the workspace:
+One glossary and one ADR folder at the repo root, shared by the `keelrs` crate and `examples/`:
 
 ```
 /
 ├── GLOSSARY.md
 ├── docs/adr/
 │   └── 0001-<decision>.md
-└── crates/
+├── keelrs/
+└── examples/
 ```
 
 ## Before exploring, read these

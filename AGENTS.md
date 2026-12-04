@@ -36,6 +36,6 @@ The reviewer applies [`CODING_STANDARDS.md`](CODING_STANDARDS.md); read it befor
 
 ## Checks
 
-Before you call a change done, run `scripts/checks.sh`: fmt, clippy, test and deny, in both workspaces. All must pass.
+Before you call a change done, run `scripts/checks.sh`. All checks must pass.
 
 A change to `keelrs` can stale `examples/Cargo.lock`: refresh it with `cargo update --manifest-path examples/Cargo.toml -p keelrs` before the locked examples checks.
