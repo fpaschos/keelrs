@@ -1,13 +1,21 @@
 {
-  "commit": "37334c2",
+  "commit": "8724f87",
   "date": "2026-11-29",
   "tool": "cargo-mutants 27.1.0",
   "full_run_commit": "f5d6325",
   "unknown_tests": [
     "it::events::a_dispatch_with_one_tool_call_stores_the_catalog_in_order",
+    "it::sandbox_exec::git_commit_without_a_message_fails_at_once_for_want_of_an_editor",
+    "it::sandbox_exec::the_builder_overrides_a_non_interactive_default",
+    "it::turns::a_tools_parameters_keep_their_declared_order",
     "keelrs::agent::rig::tests::call::a_timed_out_call_keeps_its_failure_kind_and_time",
+    "keelrs::agent::rig::tests::convert::a_provider_item_stored_before_baseline_edited_and_blob_slot_still_reads",
     "keelrs::agent::rig::tests::convert::a_usage_keeps_its_cost_and_an_answer_leaves_out_none",
     "keelrs::agent::rig::tests::convert::an_answer_comes_back_from_its_json_as_it_was",
-    "keelrs::agent::rig::tests::convert::an_image_is_not_kept"
+    "keelrs::agent::rig::tests::convert::an_image_is_not_kept",
+    "keelrs::builtin::tests::bash::bash_that_prints_nothing_before_its_timeout_says_why_it_may_be_silent",
+    "keelrs::builtin::tests::bash::bash_with_a_zero_timeout_fails_and_runs_nothing",
+    "keelrs::builtin::tests::read::read_of_a_file_that_is_not_utf8_says_it_is_not_a_text_file",
+    "keelrs::store::sqlite::tests::a_float_cost_reads_back_from_the_file_equal"
   ]
 }

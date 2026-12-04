@@ -10,43 +10,43 @@ gitignore = true
 exclude_re = [
   # Equivalent: a run of exactly 30 lines gives the empty skip range
   # first+15..=first+14, so `>=` skips no line, as `>` does.
-  '^keelrs/src/builtin/edit\.rs:194:22: replace > with >= in around$',
+  '^keelrs/src/builtin/edit\.rs:195:22: replace > with >= in around$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:170:9: delete match arm libc::SIGHUP in sent$',
+  '^keelrs/src/builtin/bash\.rs:175:9: delete match arm libc::SIGHUP in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:171:9: delete match arm libc::SIGINT in sent$',
+  '^keelrs/src/builtin/bash\.rs:176:9: delete match arm libc::SIGINT in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:172:9: delete match arm libc::SIGQUIT in sent$',
+  '^keelrs/src/builtin/bash\.rs:177:9: delete match arm libc::SIGQUIT in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:173:9: delete match arm libc::SIGILL in sent$',
+  '^keelrs/src/builtin/bash\.rs:178:9: delete match arm libc::SIGILL in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:174:9: delete match arm libc::SIGTRAP in sent$',
+  '^keelrs/src/builtin/bash\.rs:179:9: delete match arm libc::SIGTRAP in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:175:9: delete match arm libc::SIGABRT in sent$',
+  '^keelrs/src/builtin/bash\.rs:180:9: delete match arm libc::SIGABRT in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:176:9: delete match arm libc::SIGBUS in sent$',
+  '^keelrs/src/builtin/bash\.rs:181:9: delete match arm libc::SIGBUS in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:177:9: delete match arm libc::SIGFPE in sent$',
+  '^keelrs/src/builtin/bash\.rs:182:9: delete match arm libc::SIGFPE in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:182:9: delete match arm libc::SIGSEGV in sent$',
+  '^keelrs/src/builtin/bash\.rs:187:9: delete match arm libc::SIGSEGV in sent$',
   # Not worth pinning: a row per arm only copies the `sent` table into a test; SIGTERM and SIGKILL rows pin the message shape.
-  '^keelrs/src/builtin/bash\.rs:183:9: delete match arm libc::SIGPIPE in sent$',
+  '^keelrs/src/builtin/bash\.rs:188:9: delete match arm libc::SIGPIPE in sent$',
   # Not worth pinning: a key split inside one line over 64 KB; a test depends on where the pump splits the line.
-  '^keelrs/src/builtin/bash\.rs:195:30: replace \* with \+$',
+  '^keelrs/src/builtin/bash\.rs:200:30: replace \* with \+$',
   # Not worth pinning: a key split inside one line over 64 KB; a test depends on where the pump splits the line.
-  '^keelrs/src/builtin/bash\.rs:195:30: replace \* with /$',
+  '^keelrs/src/builtin/bash\.rs:200:30: replace \* with /$',
   # Not worth pinning: a key split inside one line over 64 KB; a test depends on where the pump splits the line.
-  '^keelrs/src/builtin/bash\.rs:225:28: replace > with < in Tail::push$',
+  '^keelrs/src/builtin/bash\.rs:230:28: replace > with < in Tail::push$',
   # Not worth pinning: moves the 1 MiB hold limit by its boundary byte; only memory use changes.
-  '^keelrs/src/builtin/bash\.rs:225:28: replace > with == in Tail::push$',
+  '^keelrs/src/builtin/bash\.rs:230:28: replace > with == in Tail::push$',
   # Not worth pinning: moves the 1 MiB hold limit by its boundary byte; only memory use changes.
-  '^keelrs/src/builtin/bash\.rs:225:28: replace > with >= in Tail::push$',
+  '^keelrs/src/builtin/bash\.rs:230:28: replace > with >= in Tail::push$',
   # Not worth pinning: changes when `Tail::keep` trims to the 100 KB tail; only memory use changes.
-  '^keelrs/src/builtin/bash\.rs:272:28: replace > with == in Tail::keep$',
+  '^keelrs/src/builtin/bash\.rs:277:28: replace > with == in Tail::keep$',
   # Not worth pinning: changes when `Tail::keep` trims to the 100 KB tail; only memory use changes.
-  '^keelrs/src/builtin/bash\.rs:272:28: replace > with >= in Tail::keep$',
+  '^keelrs/src/builtin/bash\.rs:277:28: replace > with >= in Tail::keep$',
   # Not worth pinning: the boundary of the 10 MiB cap; no real command prints exactly 10 MiB.
-  '^keelrs/src/builtin/bash\.rs:73:25: replace > with >= in bash$',
+  '^keelrs/src/builtin/bash\.rs:78:25: replace > with >= in bash$',
   # Not worth pinning: a Debug string.
   '^keelrs/src/sandbox/exec\.rs:256:9: replace <impl fmt::Debug for Execution>::fmt -> fmt::Result with Ok\(Default::default\(\)\)$',
   # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
@@ -64,17 +64,17 @@ exclude_re = [
   # Equivalent: `run` calls `keep_last(KEPT_OUTPUT)` after its loop, so an early or late trim in `keep_tail` returns the same text; only memory changes.
   '^keelrs/src/sandbox/exec\.rs:265:47: replace / with \* in keep_tail$',
   # Not worth pinning: `CHUNK` size only moves where `Chunk` pieces break; `Chunk` promises usually whole lines.
-  '^keelrs/src/sandbox/local\.rs:40:25: replace \* with \+$',
+  '^keelrs/src/sandbox/local\.rs:41:25: replace \* with \+$',
   # Not worth pinning: `CHUNK` size only moves where `Chunk` pieces break; `Chunk` promises usually whole lines.
-  '^keelrs/src/sandbox/local\.rs:40:25: replace \* with /$',
+  '^keelrs/src/sandbox/local\.rs:41:25: replace \* with /$',
   # Not worth pinning: only moves where `Chunk` pieces break; seeing it needs a timed partial write.
-  '^keelrs/src/sandbox/local\.rs:469:41: replace >= with < in pump$',
+  '^keelrs/src/sandbox/local\.rs:465:41: replace >= with < in pump$',
   # Not worth pinning: only moves where `Chunk` pieces break; seeing it needs a timed partial write.
-  '^keelrs/src/sandbox/local\.rs:469:51: replace && with \|\| in pump$',
+  '^keelrs/src/sandbox/local\.rs:465:51: replace && with \|\| in pump$',
   # Equivalent: on Unix a waited ExitStatus has a code or a signal, so the (None, None) arm never runs.
-  '^keelrs/src/sandbox/local\.rs:497:36: delete - in exit_of$',
+  '^keelrs/src/sandbox/local\.rs:493:36: delete - in exit_of$',
   # Equivalent: the body is already `LocalBuilder::default()`.
-  '^keelrs/src/sandbox/local\.rs:58:5: replace local -> LocalBuilder with Default::default\(\)$',
+  '^keelrs/src/sandbox/local\.rs:59:5: replace local -> LocalBuilder with Default::default\(\)$',
   # Not worth pinning: the boundary of the 100-match cap; a false note only at exactly 100 matches.
   '^keelrs/src/builtin/grep\.rs:132:31: replace > with >= in grep$',
   # Equivalent: `last` past the final line only bounds a `.take()` over the file's lines, and later hits merge either way.

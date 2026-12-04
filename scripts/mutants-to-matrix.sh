@@ -6,6 +6,8 @@
 #          <out dir>/tests.txt     every test the baseline ran, sorted, one per line
 # The run must pass --no-fail-fast to cargo test, so each log lists every
 # failing test. Test names are prefixed with their target (keelrs::, it::).
+# A test binary runs from target/debug/deps/ or, since Rust 1.100, from
+# target/debug/build/<pkg>/<hash>/out/.
 # Doc tests are dropped: they are never candidates.
 
 set -euo pipefail
@@ -18,7 +20,7 @@ mkdir -p "$out"
 # Print "<status>\t<target>::<test>" for each libtest result line in a log.
 tests_in_log() {
   awk '
-    /^     Running `[^ ]*\/deps\/[^ `]*`$/ {
+    /^     Running `[^ ]*\/(deps|out)\/[^ `]*`$/ {
       bin = $2; gsub(/`/, "", bin); sub(/.*\//, "", bin); sub(/-[0-9a-f]+$/, "", bin)
       target = bin; next
     }
