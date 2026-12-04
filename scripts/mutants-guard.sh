@@ -18,4 +18,4 @@ while IFS= read -r m; do
   args+=(--re "^$(printf '%s' "$m" | sed -E 's/[][\\.^$*+?(){}|/]/\\&/g')\$")
 done <"$list"
 
-exec cargo mutants -p keelrs -j 2 -o "$out" "${args[@]}" -- --lib --tests
+exec cargo mutants -p "${CRATE:?set CRATE}" -j "${JOBS:-2}" -o "$out" "${args[@]}" -- --lib --tests

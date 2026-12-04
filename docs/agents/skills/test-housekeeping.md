@@ -8,7 +8,7 @@ The adapter for the `test-housekeeping` skill (see its `reference/adapter-contra
    - File: `cargo mutants -p keelrs -j 3 -o target/mutants-refresh $(grep -v '^$' <list> | while read -r f; do [ -e "$f" ] && printf -- '--file %s ' "$f"; done) -- --lib --tests --no-fail-fast`. Output: `target/mutants-refresh/mutants.out`. Source paths: `keelrs/src`.
    - Run a mutation run in the background; it outlasts a foreground command.
 2. **Parser**: `scripts/mutants-to-matrix.sh <mutants.out> <out dir>`.
-3. **Guard**: `scripts/mutants-guard.sh <mutants.txt> [out dir]` (`-j 2`; ~100 mutants take about 10 minutes).
+3. **Guard**: `CRATE=keelrs scripts/mutants-guard.sh <mutants.txt> [out dir]` (~100 mutants take about 10 minutes).
 4. **Test locator**: `keelrs::a::b::tests::c::f` is fn `f` in `keelrs/src/a/b/tests/c.rs`; `keelrs::a::tests::f` is fn `f` in `keelrs/src/a/tests.rs`; `it::m::f` is fn `f` in `keelrs/tests/it/m.rs`. When a path misses, `grep -rn "fn f\b" keelrs/src keelrs/tests`.
 5. **Variables**: `INTERNAL_RE='^keelrs::'`, `MAX_KILLERS=10`; report: `MIN_LINES=90`, `MIN_STRENGTH=85`, `MAX_STALE_FILES=0`.
 6. **Exclusions**: `.cargo/mutants.toml` (create it on the first exclusion), `exclude_re = [...]`: one anchored regex per mutant, with a `#` comment above it giving the verdict (`Equivalent:`, `Not worth pinning:`, `Overkill:`) and reason. Printer: `scripts/mutants-exclusions.sh > target/test-housekeeping/exclusions.jsonl`.

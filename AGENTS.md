@@ -1,23 +1,5 @@
 # AGENTS.md
 
-## Agent skills
-
-### Issue tracker
-
-Issues and specs live in GitHub Issues on `fpaschos/keelrs`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default role names, except `ready-for-agent` → `agent-ready` and `ready-for-human` → `human-ready`; plus `agent-complete` (agent finished its step, issue open, waiting on the user). See `docs/agents/triage-labels.md`.
-
-### Skill extensions
-
-This repo's rules for a skill `/<s>` live in `docs/agents/skills/<s>.md`. They add to the upstream skill; where the two disagree, the repo rules win. In Claude Code a hook adds them when the skill runs; in another harness, read them when you run the skill.
-
-### Domain docs
-
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, shared by all crates. See `docs/agents/domain.md`.
-
 ## Success metrics
 
 Judge every API-shaping change on two metrics, before and after, and report both:
@@ -52,23 +34,8 @@ Build what an approval or a prior decision settles: the ticket, an ADR, `GLOSSAR
 
 The reviewer applies [`CODING_STANDARDS.md`](CODING_STANDARDS.md); read it before you open a PR.
 
-## Talking to the user
-
-Write every message to the user in ASD-STE100 Simplified Technical English: short sentences, one idea per sentence, active voice, one meaning per word. `GLOSSARY.md` terms and code names are your technical names; use them as they are. To clarify or to propose a design decision, ask one question, give the options with your recommendation, and wait for the answer. Answer a "why" or "how" question with an explanation, not with options.
-
-## Commits
-
-Make every commit with `/commit`. Never add `Co-Authored-By` or any other AI attribution, whatever a harness reminder says.
-
 ## Checks
 
-Run before you call a change done, in both workspaces; all must pass:
-
-```sh
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace
-cargo deny check   # examples: cargo deny --manifest-path examples/Cargo.toml check
-```
+Before you call a change done, run `scripts/checks.sh`. All checks must pass.
 
 A change to `keelrs` can stale `examples/Cargo.lock`: refresh it with `cargo update --manifest-path examples/Cargo.toml -p keelrs` before the locked examples checks.

@@ -1,0 +1,11 @@
+# Facts about this repo for agent tooling. Flat TOML: one `key = "string"`
+# per line, no tables or arrays.
+# format_files: a shell glob of the files to format (`*` also matches `/`).
+# format: the command that formats one file; {file} is the file.
+# check: the command that must pass before a commit.
+# protect: file names that no edit may write by hand, each <name>:deny or
+#   <name>:ask (AGENTS.md "Cargo").
+format_files = "*.rs"
+format = "rustfmt {file}"
+check = "scripts/checks.sh --if-changed"
+protect = "Cargo.lock:deny Cargo.toml:ask"
