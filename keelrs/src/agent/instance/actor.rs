@@ -10,10 +10,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::sync::oneshot;
+use tokio::sync::{broadcast, oneshot};
 
 use super::fold::Folded;
 use super::lease::Lease;
+use super::subscription::{LIVE_CAPACITY, Subscribed, chunks_after};
 use super::{Command, SettledValue};
 use crate::actors::{Actor, ActorRef, Context, PipeGuard};
 use crate::agent::TurnSetup;
@@ -21,7 +22,7 @@ use crate::agent::rig::{self, Connect, Message, PersistSink, Run};
 use crate::builtin::Caches;
 use crate::builtin::structured::{Structured, StructuredSpec};
 use crate::event::{Event, Settled};
-use crate::store::{Seq, Store, StoreError};
+use crate::store::{Seq, Store, StoreError, StoredEvent};
 use crate::{DispatchId, Error, InstanceId, Outcome, Result};
 
 /// What an aborted dispatch's unanswered tool calls are answered with.
@@ -51,6 +52,13 @@ pub(super) struct InstanceActor {
     /// What this instance's built-in tools remember of its current sandbox; never stored.
     caches: Caches,
     folded: Folded,
+    /// The event stream as stored, one chunk per read or append: what a subscription
+    /// replays. A chunk is never empty: each append stores at least one event, and
+    /// `recover` keeps no empty read. The source of truth in memory;
+    /// `Folded::history` is derived from the same events.
+    events: Vec<Arc<[StoredEvent]>>,
+    /// Each committed chunk, to the instance's subscriptions; never waits.
+    live: broadcast::Sender<Arc<[StoredEvent]>>,
 }
 
 /// The run's sink: asks the actor to store, one persist at a time.
@@ -90,6 +98,8 @@ impl Actor for InstanceActor {
             waiting: HashMap::new(),
             caches: Caches::default(),
             folded: Folded::default(),
+            events: Vec::new(),
+            live: broadcast::channel(LIVE_CAPACITY).0,
         };
         if let Err(cause) = actor.recover().await {
             actor.lease.release().await;
@@ -174,6 +184,12 @@ impl Actor for InstanceActor {
                 self.settle(dispatch, completed.events, result).await?;
                 self.start_next(cx);
             }
+            Command::Subscribe { offset, respond_to } => {
+                let after = offset.after(self.folded.last);
+                let past = chunks_after(&self.events, after);
+                let live = self.live.subscribe();
+                let _ = respond_to.send(Ok(Subscribed { past, live, after }));
+            }
             Command::Renew => {
                 self.lease.renew().await?;
                 cx.schedule(self.lease.renew_at(), Command::Renew);
@@ -201,6 +217,9 @@ impl Actor for InstanceActor {
                 let _ = respond_to.send(Err(cause.clone()));
             }
             Command::Read { respond_to, .. } => {
+                let _ = respond_to.send(Err(cause.clone()));
+            }
+            Command::Subscribe { respond_to, .. } => {
                 let _ = respond_to.send(Err(cause.clone()));
             }
             // Never first: the actor sends them to itself while it runs.
@@ -241,10 +260,13 @@ impl InstanceActor {
         let InstanceArgs {
             name, id, store, ..
         } = &*self.args;
-        for stored in store.read(name, id, Seq::default()).await? {
-            let (seq, dispatch) = (stored.seq, stored.dispatch);
-            let event = Event::of(stored).map_err(crate::store::failed)?;
-            self.folded.apply(seq, dispatch, event)?;
+        let stored: Arc<[StoredEvent]> = store.read(name, id, Seq::default()).await?.into();
+        for e in stored.iter() {
+            let event = Event::of(e.clone()).map_err(crate::store::failed)?;
+            self.folded.apply(e.seq, e.dispatch, event)?;
+        }
+        if !stored.is_empty() {
+            self.events.push(stored);
         }
         if self
             .folded
@@ -325,22 +347,23 @@ impl InstanceActor {
         self.append(events).await
     }
 
-    /// Stores `events` after the stream's last, then folds them and answers
-    /// the reads they settle.
+    /// Stores `events` after the stream's last, keeps and publishes them as
+    /// stored, then folds them and answers the reads they settle.
     async fn append(&mut self, events: Vec<(Option<DispatchId>, Event)>) -> Result<(), StoreError> {
         let InstanceArgs {
             name, id, store, ..
         } = &*self.args;
         let expected = self.folded.last;
-        store
+        let stored: Arc<[StoredEvent]> = store
             .append(name, id, self.lease.epoch(), expected, &events)
-            .await?;
-        // Numbered as the store numbered them: `expected`+1…
-        let mut seq = expected;
-        for (dispatch, event) in events {
-            seq = seq.next();
+            .await?
+            .into();
+        self.events.push(Arc::clone(&stored));
+        // No subscribers is fine.
+        let _ = self.live.send(Arc::clone(&stored));
+        for ((dispatch, event), e) in events.into_iter().zip(stored.iter()) {
             let settles = matches!(event, Event::Settled(_));
-            self.folded.apply(seq, dispatch, event)?;
+            self.folded.apply(e.seq, dispatch, event)?;
             if settles
                 && let Some(dispatch) = dispatch
                 && let Some(result) = self.folded.settled.get(&dispatch)
