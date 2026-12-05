@@ -296,7 +296,8 @@ impl Store {
     }
 
     /// Appends `events`, each with the dispatch that caused it, numbered
-    /// `expected`+1… in the stream of instance `instance` of `agent`.
+    /// `expected`+1… in the stream of instance `instance` of `agent`; returns
+    /// them as stored.
     pub(crate) async fn append(
         &self,
         agent: &str,
@@ -304,7 +305,7 @@ impl Store {
         epoch: Epoch,
         expected: Seq,
         events: &[(Option<DispatchId>, Event)],
-    ) -> Result<()> {
+    ) -> Result<Vec<StoredEvent>> {
         let at = now_ms();
         let mut seq = expected;
         let stored: Vec<StoredEvent> = events
@@ -326,7 +327,8 @@ impl Store {
             .collect();
         self.backend
             .append(agent, instance, epoch, expected, &stored)
-            .await
+            .await?;
+        Ok(stored)
     }
 }
 

@@ -8,13 +8,14 @@
 //! reads from what the stream adds up to ([`fold::Folded`]).
 //!
 //! This file holds the handle; `actor.rs` the actor; `fold.rs` the fold;
-//! `lease.rs` the lease the actor holds.
+//! `lease.rs` the lease the actor holds; `subscription.rs` the event bus.
 //! The handle holds the actor's [`ActorRef`] for good: after the actor
 //! stops, the next call starts it again in place.
 
 mod actor;
 mod fold;
 mod lease;
+mod subscription;
 
 use std::sync::Arc;
 
@@ -26,6 +27,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use self::actor::{InstanceActor, InstanceArgs};
+use self::subscription::Subscribed;
+pub use self::subscription::{Offset, Subscription};
 use crate::actors::ActorRef;
 use crate::actors::entity::Entities;
 use crate::agent::TurnSetup;
@@ -167,6 +170,16 @@ impl AgentInstance {
             .await
     }
 
+    /// Follows this instance's event stream from `offset`: the recorded events, then each
+    /// new one as it commits. Starts the instance's actor (it takes the lease); fails with
+    /// `Error::Store(StoreError::Held { .. })` where another runtime holds it. Live events
+    /// come only in the runtime that holds the lease. The subscription gives out
+    /// `Ok(event)` items; see [`Subscription`] for when it gives out an error or ends.
+    pub async fn subscribe(&self, offset: Offset) -> Result<Subscription> {
+        let subscribed = self.ask_subscribe(offset).await?;
+        Ok(Subscription::new(self.clone(), subscribed))
+    }
+
     /// Submits `text`, asking for `structured` when given.
     async fn submit(&self, text: String, structured: Option<StructuredSpec>) -> Result<Receipt> {
         let dispatch_id = DispatchId::fresh();
@@ -188,6 +201,12 @@ impl AgentInstance {
             respond_to,
         })
         .await
+    }
+
+    /// Asks the actor for the chunks from `offset` and a receiver of the next ones.
+    async fn ask_subscribe(&self, offset: Offset) -> Result<Subscribed> {
+        self.actor_ask(|respond_to| Command::Subscribe { offset, respond_to })
+            .await
     }
 
     /// Sends the command `make` builds and waits for its answer;
@@ -231,6 +250,11 @@ enum Command {
         dispatch: DispatchId,
         events: Vec<Event>,
         respond_to: oneshot::Sender<()>,
+    },
+    /// Follows the event stream from `offset`; answered at once, with no store read.
+    Subscribe {
+        offset: Offset,
+        respond_to: oneshot::Sender<Result<Subscribed>>,
     },
     /// The run completed; piped, so dropping the actor's `running` drops it.
     Finished {

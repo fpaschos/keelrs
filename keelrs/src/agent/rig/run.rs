@@ -42,7 +42,8 @@ use crate::{Model, Tool};
 /// Where a run stores what it produced before it goes on.
 ///
 /// `persist` returns once `events` are stored. When they cannot be stored,
-/// it never returns: the owner handles the failure and drops the run.
+/// it never returns: the owner handles the failure and drops the run. A run
+/// never persists an empty batch: `events` holds at least one event.
 pub(crate) trait PersistSink: Send {
     async fn persist(&mut self, events: Vec<Event>);
 }

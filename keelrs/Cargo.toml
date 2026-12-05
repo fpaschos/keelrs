@@ -39,6 +39,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 assert_fs.workspace = true
 # The tests use the `testing` feature.
 keelrs = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [features]
 # The store contract suite (`keelrs::store::testing`) and the scripted model (`keelrs::testing`).

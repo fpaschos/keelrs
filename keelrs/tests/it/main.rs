@@ -17,6 +17,7 @@ mod sandbox_run;
 mod skills;
 mod store;
 mod structured;
+mod subscribe;
 mod support;
 mod turn_setup;
 mod turns;
