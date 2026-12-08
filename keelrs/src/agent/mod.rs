@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use context::Declared;
 pub use context::{AgentContext, BuiltinTools};
 pub use id::{DispatchId, InstanceId};
-pub use instance::{AgentInstance, Receipt, Reply};
+pub use instance::{AgentInstance, Offset, Receipt, Reply, Subscription};
 pub(crate) use instance::{Instances, SettledValue};
 
 mod context;

@@ -29,7 +29,11 @@ pub(super) struct Folded {
     pub(super) last: Seq,
     /// The data the instance was created with.
     pub(super) data: Option<Value>,
-    /// Every message of every dispatch, as the next run's history.
+    /// Every message of every dispatch, as the next run's history: a cache of
+    /// the events in Rig's form (ADR 0004, rule 4), kept so a dispatch does not
+    /// convert the whole event stream again. It trades memory for CPU: the actor
+    /// also keeps the events themselves (`InstanceActor::events`), so this can be
+    /// dropped and built from them at each dispatch, with no change outside the actor.
     pub(super) history: Vec<Message>,
     pub(super) settled: HashMap<DispatchId, Result<SettledValue, Outcome>>,
     /// Stored dispatches not yet settled, in order; the first may be running.

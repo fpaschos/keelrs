@@ -10,12 +10,16 @@
 //! `Sandbox` with this machine's environment (`inherit_env`): agents read issues through the
 //! `issues` and `issue` host tools, and the flow pushes.
 //!
+//! Both conversations print live as their events commit: a console view, or one `tracing`
+//! line per event with `--logs`.
+//!
 //! Needs `ANTHROPIC_API_KEY`, and `gh` logged in. Run from the repository root with
 //!
 //! ```not_rust
-//! cargo run --manifest-path examples/Cargo.toml -p example-build-review-loop
+//! cargo run --manifest-path examples/Cargo.toml -p example-build-review-loop [-- --logs]
 //! ```
 
+mod console;
 mod git;
 mod host;
 
@@ -24,7 +28,7 @@ use std::path::PathBuf;
 use anyhow::bail;
 use keelrs::sandbox::{self, Sandbox};
 use keelrs::store::Store;
-use keelrs::{Agent, AgentContext, InstanceId, Runtime};
+use keelrs::{Agent, AgentContext, InstanceId, Offset, Runtime};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -163,6 +167,34 @@ async fn main() -> anyhow::Result<()> {
         InstanceId::new(format!("review-{number}")),
         issue.clone(),
     )?;
+
+    let logs = std::env::args().skip(1).any(|a| a == "--logs");
+    if logs {
+        tracing_subscriber::fmt().init();
+    }
+
+    // Print both conversations as they run. Latest, not Earliest: these ids repeat across
+    // runs of the same issue, so their streams may already hold an earlier run.
+    for instance in [&implementing, &reviewing] {
+        let mut events = instance.subscribe(Offset::Latest).await?;
+        tokio::spawn(async move {
+            while let Some(e) = events.next().await {
+                let e = match e {
+                    Ok(e) => e,
+                    Err(error) => {
+                        eprintln!("Stopped printing a conversation: {error}");
+                        break;
+                    }
+                };
+                if logs {
+                    // A placeholder: #93 replaces it with spans.
+                    tracing::info!(instance = %e.instance, seq = e.seq.get(), kind = %e.kind, "event");
+                } else {
+                    console::show(&e);
+                }
+            }
+        });
+    }
 
     let mut ask = "Implement the issue.".to_owned();
     for round in 1..=MAX_ROUNDS {

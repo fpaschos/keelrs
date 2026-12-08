@@ -32,9 +32,3 @@ Build what an approval or a prior decision settles: the ticket, an ADR, `GLOSSAR
 - **Parallel paths**: a second way to do what a keelrs abstraction already does. Like things are built alike: a keelrs-owned tool is a plain `Tool` (`Tool::host` or `Tool::sandbox`) living with the other built-in tools, as `activate_skill` and `finish_structured` are. Generalize the abstraction, drop it, or propose a replacement.
 
 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) is the coding standard of this repo: follow it in every change and every review.
-
-## Checks
-
-Before you call a change done, run `scripts/checks.sh`. All checks must pass.
-
-A change to `keelrs` can stale `examples/Cargo.lock`: refresh it with `cargo update --manifest-path examples/Cargo.toml -p keelrs` before the locked examples checks.

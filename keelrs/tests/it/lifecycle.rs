@@ -15,7 +15,7 @@ use crate::support::{
     Faulty, TIMEOUT, agent, ask, clock, is_fenced, is_unavailable, runtime_on, until_requests,
 };
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_persist_drops_the_queued_calls_and_a_new_incarnation_runs_the_dispatch_again() {
     let backend = Faulty::default();
     let store = Store::new(backend.clone());
@@ -50,16 +50,17 @@ async fn a_failed_persist_drops_the_queued_calls_and_a_new_incarnation_runs_the_
     assert_eq!(reply.unwrap().text(), "One again.");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_running_instance_renews_its_lease_past_its_ttl() {
-    let store = Store::in_memory().lease_ttl(Duration::from_millis(300));
+    let store = Store::in_memory();
     let agent = agent(|_| {}).await;
     let model = ScriptedModel::new().hang();
     let runtime = runtime_on(&store, &agent, &model);
     let instance = runtime.instance(&agent, InstanceId::new("live")).unwrap();
     instance.dispatch("One").await.unwrap();
     until_requests(&model, 1).await;
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    // Twice the default TTL, in paused time.
+    tokio::time::sleep(Duration::from_secs(60)).await;
 
     let second = runtime_on(&store, &agent, &ScriptedModel::new());
     let other = second.instance(&agent, InstanceId::new("live")).unwrap();
@@ -70,10 +71,10 @@ async fn a_running_instance_renews_its_lease_past_its_ttl() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_renewal_ends_the_actor_and_releases_its_lease() {
     let backend = Faulty::default();
-    let store = Store::new(backend.clone()).lease_ttl(Duration::from_millis(300));
+    let store = Store::new(backend.clone());
     let agent = agent(|_| {}).await;
     let model = ScriptedModel::new().hang();
     let runtime = runtime_on(&store, &agent, &model);
@@ -84,7 +85,10 @@ async fn a_failed_renewal_ends_the_actor_and_releases_its_lease() {
     let one = instance.dispatch("One").await.unwrap();
     until_requests(&model, 1).await;
     backend.renewals_fail(true);
-    let read = timeout(TIMEOUT, instance.read(&one)).await.unwrap();
+    // The first renewal is a third of the default 30 s TTL away: wait past it.
+    let read = timeout(Duration::from_secs(30), instance.read(&one))
+        .await
+        .unwrap();
     assert!(is_fenced(&read), "got {read:?}");
 
     // Released: a second runtime takes the lease at once, without waiting for the TTL.
