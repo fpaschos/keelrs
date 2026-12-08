@@ -71,7 +71,8 @@ and every event the dispatch causes is marked with it.
 _Avoid_: Submission id, request id, message id
 
 **Receipt**:
-The claim ticket for one dispatched message, used to read its reply later.
+The claim ticket for one dispatched message, used to read its reply later or to follow its events from the point where
+the dispatch starts.
 _Avoid_: Admission, ticket
 
 **Turn setup**:
