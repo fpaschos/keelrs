@@ -63,14 +63,7 @@ pub struct Subscription {
 impl Subscription {
     /// Gives out the events of `subscribed` after its start, then the live ones.
     pub(super) fn new(instance: AgentInstance, subscribed: Subscribed) -> Self {
-        let Subscribed { past, live, after } = subscribed;
-        let state = State {
-            instance,
-            chunks: past.into(),
-            next_index: 0,
-            live,
-            last: after,
-        };
+        let state = State::new(instance, subscribed);
         Self {
             inner: futures::stream::unfold(Some(state), |s| async move { next_event(s?).await })
                 .boxed(),
@@ -113,6 +106,20 @@ struct State {
     last: Seq,
 }
 
+impl State {
+    /// Reads `subscribed`: its chunks after its start, then its receiver.
+    fn new(instance: AgentInstance, subscribed: Subscribed) -> Self {
+        let Subscribed { past, live, after } = subscribed;
+        Self {
+            instance,
+            chunks: past.into(),
+            next_index: 0,
+            live,
+            last: after,
+        }
+    }
+}
+
 /// Gives out the next event after `s.last`, or the error of a failed catch-up with no
 /// state after it; `None` once the incarnation ended.
 async fn next_event(mut s: State) -> Option<(Result<StoredEvent>, Option<State>)> {
@@ -138,13 +145,10 @@ async fn next_event(mut s: State) -> Option<(Result<StoredEvent>, Option<State>)
             // Fell behind: catch up from the actor. Should the actor have
             // stopped meanwhile, this starts a new incarnation (a known race).
             Err(RecvError::Lagged(_)) => {
-                let again = match s.instance.ask_subscribe(Offset::After(s.last)).await {
-                    Ok(again) => again,
+                match s.instance.ask_subscribe(Offset::After(s.last)).await {
+                    Ok(again) => s = State::new(s.instance, again),
                     Err(e) => return Some((Err(e), None)),
-                };
-                s.chunks = again.past.into();
-                s.next_index = 0;
-                s.live = again.live;
+                }
             }
             Err(RecvError::Closed) => return None,
         }
