@@ -30,11 +30,16 @@ pub struct ToolCall<Args> {
 /// Why a call failed, as keelrs keeps it; `agent::rig` maps it to Rig's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum FailKind {
+pub enum FailKind {
+    /// The arguments did not match the tool's schema.
     InvalidArgs,
+    /// What the call named does not exist.
     NotFound,
+    /// The call was not allowed.
     PermissionDenied,
+    /// The call ran out of time.
     Timeout,
+    /// Any other failure.
     Other,
 }
 

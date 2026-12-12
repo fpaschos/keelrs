@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
+use futures::StreamExt as _;
 use rig_core::redact;
 use rig_core::tool::ToolExecutionError;
 use rig_tools::{MAX_BYTES, MAX_LINES, OutputLimit};

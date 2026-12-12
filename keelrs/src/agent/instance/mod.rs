@@ -35,7 +35,7 @@ use crate::agent::TurnSetup;
 use crate::agent::rig::{Connect, RunCompleted};
 use crate::builtin::structured::StructuredSpec;
 use crate::event::Event;
-use crate::store::Store;
+use crate::store::{Seq, Store};
 use crate::{DispatchId, Error, InstanceId, Outcome, Result};
 
 /// Names an instance by its agent's name and its id.
@@ -137,7 +137,7 @@ impl AgentInstance {
     where
         T: DeserializeOwned + JsonSchema + 'static,
     {
-        let Receipt { dispatch_id } = self
+        let Receipt { dispatch_id, .. } = self
             .submit(message.into(), Some(StructuredSpec::of::<T>()))
             .await?;
         let failed = |reason: String| Error::Run {
@@ -183,15 +183,16 @@ impl AgentInstance {
     /// Submits `text`, asking for `structured` when given.
     async fn submit(&self, text: String, structured: Option<StructuredSpec>) -> Result<Receipt> {
         let dispatch_id = DispatchId::fresh();
-        self.actor_ask(|respond_to| Command::Dispatch {
-            dispatch_id,
-            text,
-            structured,
-            data: Arc::clone(&self.data),
-            respond_to,
-        })
-        .await?;
-        Ok(Receipt { dispatch_id })
+        let seq = self
+            .actor_ask(|respond_to| Command::Dispatch {
+                dispatch_id,
+                text,
+                structured,
+                data: Arc::clone(&self.data),
+                respond_to,
+            })
+            .await?;
+        Ok(Receipt { dispatch_id, seq })
     }
 
     /// Waits for `dispatch_id` to settle and takes what it settled with.
@@ -232,8 +233,8 @@ enum Command {
         structured: Option<StructuredSpec>,
         /// The handle's instance data, checked against the instance's.
         data: Arc<Value>,
-        /// Answered once the dispatch is stored.
-        respond_to: oneshot::Sender<Result<()>>,
+        /// Answered once the dispatch is stored, with the `seq` of its `dispatched`.
+        respond_to: oneshot::Sender<Result<Seq>>,
     },
     Read {
         dispatch_id: DispatchId,
@@ -279,6 +280,8 @@ pub(crate) struct SettledValue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
     dispatch_id: DispatchId,
+    /// The `seq` of its `dispatched` event.
+    seq: Seq,
 }
 
 impl Receipt {
@@ -286,6 +289,12 @@ impl Receipt {
     #[must_use]
     pub fn dispatch_id(&self) -> DispatchId {
         self.dispatch_id
+    }
+
+    /// Where a subscription starts so that its first event is this dispatch's `dispatched`.
+    #[must_use]
+    pub fn offset(&self) -> Offset {
+        Offset::After(self.seq.prev())
     }
 }
 

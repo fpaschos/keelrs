@@ -15,6 +15,7 @@ use uuid::fmt::Hyphenated;
 
 use super::{Epoch, EventId, Result, Seq, StoreBackend, StoredEvent, failed, fenced, held};
 use crate::InstanceId;
+use crate::event::Event;
 
 /// Streams and their events in one SQLite file.
 pub(super) struct Sqlite(SqlitePool);
@@ -130,19 +131,20 @@ impl StoreBackend for Sqlite {
         .fetch_all(&self.0)
         .await
         .map_err(failed)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| StoredEvent {
-                id: EventId(row.id.into_uuid()),
-                agent: agent.to_owned(),
-                instance: instance.clone(),
-                seq: Seq::new(row.seq),
-                dispatch: row.dispatch.map(|d| d.into_uuid().into()),
-                at: row.at,
-                kind: row.kind,
-                event: row.event,
+        rows.into_iter()
+            .map(|row| {
+                let seq = Seq::new(row.seq);
+                Ok(StoredEvent {
+                    id: EventId(row.id.into_uuid()),
+                    agent: agent.to_owned(),
+                    instance: instance.clone(),
+                    seq,
+                    dispatch: row.dispatch.map(|d| d.into_uuid().into()),
+                    at: row.at,
+                    event: Event::of(seq, row.kind, row.event).map_err(failed)?,
+                })
             })
-            .collect())
+            .collect()
     }
 
     async fn append(
@@ -173,21 +175,21 @@ impl StoreBackend for Sqlite {
         }
         let rows = events
             .iter()
-            .map(|e| Ok((e, signed(e.seq.get())?, signed(e.at)?)))
+            .map(|e| Ok((e, signed(e.seq.get())?, signed(e.at)?, e.event.to_parts())))
             .collect::<Result<Vec<_>>>()?;
         for chunk in rows.chunks(ROWS_PER_INSERT) {
             QueryBuilder::new(
                 "INSERT INTO keelrs_events (agent, instance, seq, id, dispatch, type, at, event) ",
             )
-            .push_values(chunk, |mut row, &(e, seq, at)| {
+            .push_values(chunk, |mut row, (e, seq, at, (kind, event))| {
                 row.push_bind(agent)
                     .push_bind(instance.as_str())
-                    .push_bind(seq)
+                    .push_bind(*seq)
                     .push_bind(e.id.0.hyphenated())
                     .push_bind(e.dispatch.map(|d| uuid::Uuid::from(d).hyphenated()))
-                    .push_bind(&e.kind)
-                    .push_bind(at)
-                    .push_bind(&e.event);
+                    .push_bind(kind)
+                    .push_bind(*at)
+                    .push_bind(event);
             })
             .build()
             .execute(&mut *tx)
@@ -249,7 +251,7 @@ mod tests {
         let stored = store.read("costs", &id, Seq::default()).await.unwrap();
 
         let [stored] = <[_; 1]>::try_from(stored).unwrap();
-        let Event::AssistantMessage(read) = Event::of(stored).unwrap() else {
+        let Event::AssistantMessage(read) = stored.event else {
             panic!("an assistant message");
         };
         assert_eq!(read, answer);

@@ -3,6 +3,8 @@
 
 use std::fmt;
 use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -183,6 +185,9 @@ pub struct Ran {
 
 /// A running command: its output as it comes, then how it ended. Dropping
 /// it before the end kills the command.
+///
+/// Its output is a [`Stream`] of [`Chunk`]s, the one way to consume it: consume
+/// it with [`StreamExt`](futures::StreamExt); it ends once the output did.
 pub struct Execution {
     output: BoxStream<'static, Chunk>,
     exit: BoxFuture<'static, Result<Exit>>,
@@ -203,11 +208,6 @@ impl Execution {
             exit: exit.boxed(),
             kill: Some(Box::new(kill)),
         }
-    }
-
-    /// The next piece of output; `None` once the output ended.
-    pub async fn next(&mut self) -> Option<Chunk> {
-        self.output.next().await
     }
 
     /// Stops the command; it then ends as [`Exit::Killed`].
@@ -242,6 +242,15 @@ impl Execution {
             stderr,
             exit,
         })
+    }
+}
+
+/// The command's output, as it comes; `None` once the output ended.
+impl Stream for Execution {
+    type Item = Chunk;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Chunk>> {
+        self.output.poll_next_unpin(cx)
     }
 }
 

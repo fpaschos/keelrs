@@ -105,6 +105,9 @@ impl Actor for InstanceActor {
             actor.lease.release().await;
             return Err(cause);
         }
+        let (agent, instance) = actor.key();
+        let epoch = actor.lease.epoch().get();
+        tracing::debug!(agent, %instance, epoch, "incarnation started");
         cx.schedule(actor.lease.renew_at(), Command::Renew);
         actor.start_next(cx);
         Ok(actor)
@@ -126,7 +129,7 @@ impl Actor for InstanceActor {
             } => {
                 // An error drops `respond_to`: its caller gets `InstanceUnavailable`.
                 self.admit(dispatch_id, &text, structured.as_ref()).await?;
-                let _ = respond_to.send(Ok(()));
+                let _ = respond_to.send(Ok(self.folded.last));
                 self.start_next(cx);
             }
             Command::Read {
@@ -169,7 +172,7 @@ impl Actor for InstanceActor {
                 }
                 self.append(tagged(dispatch, events)).await?;
                 // Tools start only after a guarded write.
-                self.lease.guard()?;
+                self.lease.guard().inspect_err(|e| self.lease_lost(e))?;
                 let _ = respond_to.send(());
             }
             Command::Finished {
@@ -191,7 +194,10 @@ impl Actor for InstanceActor {
                 let _ = respond_to.send(Ok(Subscribed { past, live, after }));
             }
             Command::Renew => {
-                self.lease.renew().await?;
+                if let Err(e) = self.lease.renew().await {
+                    self.lease_lost(&e);
+                    return Err(e.into());
+                }
                 cx.schedule(self.lease.renew_at(), Command::Renew);
             }
         }
@@ -202,6 +208,9 @@ impl Actor for InstanceActor {
     /// failure.
     async fn post_stop(self, cause: Option<&Error>, _: &mut Context<Command>) {
         self.lease.release().await;
+        // `release` moved the lease out of `self`, so not `self.key()`.
+        let (agent, instance) = (&self.args.name, &self.args.id);
+        tracing::debug!(%agent, %instance, "incarnation stopped");
         if let Some(cause) = cause {
             for respond_to in self.waiting.into_values().flatten() {
                 let _ = respond_to.send(Err(cause.clone()));
@@ -213,7 +222,10 @@ impl Actor for InstanceActor {
     /// runtime holds the instance.
     fn start_failed(first: Command, cause: &Error) {
         match first {
-            Command::Dispatch { respond_to, .. } | Command::Abort { respond_to } => {
+            Command::Dispatch { respond_to, .. } => {
+                let _ = respond_to.send(Err(cause.clone()));
+            }
+            Command::Abort { respond_to } => {
                 let _ = respond_to.send(Err(cause.clone()));
             }
             Command::Read { respond_to, .. } => {
@@ -229,6 +241,27 @@ impl Actor for InstanceActor {
 }
 
 impl InstanceActor {
+    /// Logs that the lease was lost, as `error` shows: the actor stops.
+    fn lease_lost(&self, error: &StoreError) {
+        let (agent, instance) = self.key();
+        tracing::warn!(agent, %instance, %error, "lease lost");
+    }
+
+    /// Logs a failed append: a fenced one lost the lease, any other is the store's.
+    fn append_failed(&self, error: &StoreError) {
+        if matches!(error, StoreError::Fenced { .. }) {
+            self.lease_lost(error);
+        } else {
+            let (agent, instance) = self.key();
+            tracing::error!(agent, %instance, %error, "store append failed");
+        }
+    }
+
+    /// The agent and the instance id that each of the actor's log lines names.
+    fn key(&self) -> (&str, &InstanceId) {
+        (&self.args.name, &self.args.id)
+    }
+
     /// The instance exists with other data than asked for.
     fn data_conflict(&self) -> Error {
         Error::InstanceDataConflict {
@@ -262,8 +295,7 @@ impl InstanceActor {
         } = &*self.args;
         let stored: Arc<[StoredEvent]> = store.read(name, id, Seq::default()).await?.into();
         for e in stored.iter() {
-            let event = Event::of(e.clone()).map_err(crate::store::failed)?;
-            self.folded.apply(e.seq, e.dispatch, event)?;
+            self.folded.apply(e.seq, e.dispatch, e.event.clone())?;
         }
         if !stored.is_empty() {
             self.events.push(stored);
@@ -356,7 +388,8 @@ impl InstanceActor {
         let expected = self.folded.last;
         let stored: Arc<[StoredEvent]> = store
             .append(name, id, self.lease.epoch(), expected, &events)
-            .await?
+            .await
+            .inspect_err(|e| self.append_failed(e))?
             .into();
         self.events.push(Arc::clone(&stored));
         // No subscribers is fine.

@@ -4,6 +4,7 @@
 //! Terms follow `GLOSSARY.md`.
 
 pub mod agent;
+pub mod event;
 pub mod model;
 pub mod runtime;
 pub mod sandbox;
@@ -11,6 +12,7 @@ pub mod skills;
 pub mod store;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod trace;
 
 #[doc(hidden)]
 pub mod __private {
@@ -20,7 +22,6 @@ pub mod __private {
 mod actors;
 mod builtin;
 mod error;
-mod event;
 #[cfg(test)]
 mod test_support;
 mod tool;

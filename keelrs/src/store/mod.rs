@@ -84,6 +84,12 @@ impl Seq {
     pub(crate) fn next(self) -> Self {
         Self(self.0 + 1)
     }
+
+    /// The position before this one; 0 stays 0.
+    #[must_use]
+    pub(crate) fn prev(self) -> Self {
+        Self(self.0.saturating_sub(1))
+    }
 }
 
 /// Which holder of a stream's lease this is: each [`acquire`](StoreBackend::acquire)
@@ -106,7 +112,7 @@ impl Epoch {
     }
 }
 
-/// One event as its stream holds it: the envelope, with the event as JSON.
+/// One event as its event stream holds it: the envelope and the typed event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredEvent {
     /// The event's name.
@@ -121,11 +127,10 @@ pub struct StoredEvent {
     pub dispatch: Option<DispatchId>,
     /// When the writer made it, ms since the Unix epoch.
     pub at: u64,
-    /// What kind of event it is, such as `settled`.
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// The event's fields, as JSON; their shape depends on `kind`.
-    pub event: serde_json::Value,
+    /// What happened. Serialized as two keys of the envelope: `"type"`, the
+    /// event's name such as `"settled"`, and `"event"`, its fields.
+    #[serde(flatten)]
+    pub event: Event,
 }
 
 /// Something a store could not do.
@@ -312,7 +317,6 @@ impl Store {
             .iter()
             .map(|(dispatch, event)| {
                 seq = seq.next();
-                let (kind, event) = event.to_parts();
                 StoredEvent {
                     id: EventId::fresh(),
                     agent: agent.to_owned(),
@@ -320,8 +324,7 @@ impl Store {
                     seq,
                     dispatch: *dispatch,
                     at,
-                    kind,
-                    event,
+                    event: event.clone(),
                 }
             })
             .collect();

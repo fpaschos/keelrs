@@ -6,7 +6,7 @@ keelrs gives one way to watch an agent instance: `AgentInstance::subscribe`, whi
 
 - **Protocol methods on `AgentInstance`** (`ag_ui()`, `sse()`): each protocol grows the core API and its dependencies.
 - **Callbacks** (`observe(fn)`, Flue's in-process form): a callback runs on the writer's side, and a stream cannot be built from one without a channel and a buffer size; a callback is one `tokio::spawn` over the stream.
-- **`impl Stream` or `BoxStream` as the return type**: `impl Stream` makes callers `pin!` and cannot be named in a struct; both make every caller import `StreamExt`. A named `Unpin` type with its own `next()` and a `Stream` impl serves the plain loop and the combinators alike (tonic's `Streaming`, keelrs's `sandbox::Execution`).
+- **`impl Stream` or `BoxStream` as the return type**: `impl Stream` makes callers `pin!` and cannot be named in a struct; a `BoxStream` exposes a `futures` alias as the type. A named `Unpin` type with a `Stream` impl can be stored in a field and needs no `pin!`. Every caller imports `StreamExt` for any of them: the named type once had its own `next()` to avoid that, dropped by [ADR 0012](0012-consume-items-as-a-stream.md), since a `Stream` is the one way to consume it.
 - **Adapters that read the JSON `event` by hand**: a shape change breaks them at run time.
 
 ## Consequences
