@@ -56,6 +56,28 @@ pub(super) struct Subscribed {
 /// instance's incarnation ends. Never blocks the instance: a subscription that falls
 /// behind catches up by itself. When it cannot catch up, it gives out that error as
 /// its last item, then ends.
+///
+/// The [`futures`] [`Stream`] is the one way to consume it: a subscription has no
+/// method of its own for that. Consume it with [`StreamExt`](futures::StreamExt) or
+/// [`TryStreamExt`](futures::TryStreamExt), and build every consumer as an adapter on
+/// a `Stream<Item = Result<StoredEvent>>`, as [`TraceExt`](crate::trace::TraceExt)
+/// is, not on `Subscription` itself: the same consumer then takes a filtered or a
+/// merged stream, or a test's `stream::iter`.
+///
+/// ```
+/// use futures::{Stream, StreamExt};
+/// use keelrs::store::StoredEvent;
+///
+/// async fn follow(events: impl Stream<Item = keelrs::Result<StoredEvent>>) {
+///     let mut events = std::pin::pin!(events);
+///     while let Some(e) = events.next().await {
+///         match e {
+///             Ok(e) => println!("{}", e.seq.get()),
+///             Err(error) => eprintln!("stopped: {error}"),
+///         }
+///     }
+/// }
+/// ```
 pub struct Subscription {
     inner: BoxStream<'static, Result<StoredEvent>>,
 }
@@ -69,14 +91,9 @@ impl Subscription {
                 .boxed(),
         }
     }
-
-    /// The next event; an error once, when the subscription cannot catch up; `None`
-    /// after that error or once the instance's incarnation ended.
-    pub async fn next(&mut self) -> Option<Result<StoredEvent>> {
-        self.inner.next().await
-    }
 }
 
+/// The one way to consume a subscription (see [`Subscription`]).
 impl Stream for Subscription {
     type Item = Result<StoredEvent>;
 

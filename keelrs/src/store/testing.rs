@@ -182,11 +182,8 @@ async fn read_returns_the_events_after_a_seq_in_order(store: &Store) {
     let after = now_ms();
     assert_eq!(seqs(store, &id, 1).await, [2, 3]);
     let read = store.read(AGENT, &id, Seq::default()).await.expect("read");
-    let bodies: Vec<_> = read[..2]
-        .iter()
-        .map(|e| (e.kind.clone(), e.event.clone()))
-        .collect();
-    let sent: Vec<_> = events.iter().map(|(_, e)| e.to_parts()).collect();
+    let bodies: Vec<_> = read[..2].iter().map(|e| &e.event).collect();
+    let sent: Vec<_> = events.iter().map(|(_, e)| e).collect();
     assert_eq!(bodies, sent, "events come back as they were stored");
     for stored in &read {
         assert!(

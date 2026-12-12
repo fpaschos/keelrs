@@ -51,6 +51,10 @@ _Avoid_: Journal, session, log
 Following one agent instance's event stream from a chosen point: first the events already recorded, then each new one as it is recorded. It does not change what the instance does, and many can follow one instance at once.
 _Avoid_: Watch, observer, listener, feed
 
+**Catch-up**:
+What a subscription does when it falls behind its instance: it gets the events it did not receive, with no gap and no repeat, then follows the new ones again. When a catch-up fails, the subscription gives out that error as its last item, then ends.
+_Avoid_: Resync, reconnect
+
 **Lease**:
 The right to write one agent instance's event stream, held by one runtime at a time until it is released or runs out;
 a runtime that has lost it writes nothing more to that stream.

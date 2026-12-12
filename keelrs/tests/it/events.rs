@@ -2,7 +2,8 @@
 //! (ADR 0010), one row per fact, in the order the run made them.
 
 use keelrs::InstanceId;
-use keelrs::store::Store;
+use keelrs::event::{Event, Settled};
+use keelrs::store::{Store, StoredEvent};
 use keelrs::testing::ScriptedModel;
 use serde_json::{Value, json};
 
@@ -26,7 +27,10 @@ async fn a_dispatch_with_one_tool_call_stores_the_catalog_in_order() {
     let rows: Vec<Value> = backend
         .events()
         .into_iter()
-        .map(|stored| json!({"type": stored.kind, "event": masked(stored.event)}))
+        .map(|stored| {
+            let mut row = serde_json::to_value(stored).unwrap();
+            json!({"type": row["type"].take(), "event": masked(row["event"].take())})
+        })
         .collect();
     assert_eq!(
         rows,
@@ -54,6 +58,28 @@ async fn a_dispatch_with_one_tool_call_stores_the_catalog_in_order() {
             json!({"type": "settled", "event": {"outcome": "replied", "text": "Noon."}}),
         ]
     );
+}
+
+#[test]
+fn stored_event_json_is_unchanged() {
+    let today = json!({
+        "id": "01940000-0000-7000-8000-000000000001",
+        "agent": "reviewer",
+        "instance": "pr-7",
+        "seq": 9,
+        "dispatch": "01940000-0000-7000-8000-000000000002",
+        "at": 1_765_000_000_000_u64,
+        "type": "settled",
+        "event": {"outcome": "replied", "text": "Looks good."}
+    });
+
+    let stored: StoredEvent = serde_json::from_value(today.clone()).unwrap();
+    assert!(
+        matches!(&stored.event, Event::Settled(Settled::Replied { text, .. }) if text == "Looks good."),
+        "got {:?}",
+        stored.event
+    );
+    assert_eq!(serde_json::to_value(&stored).unwrap(), today);
 }
 
 /// `event` with its time in ms masked: it changes from run to run.

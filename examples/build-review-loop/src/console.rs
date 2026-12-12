@@ -1,10 +1,9 @@
-//! The console view: one instance's events as Flue lays them out, plus tool durations and
-//! errors.
-//!
-//! Reads the JSON by hand until the public event catalog gives typed events; #93 then moves
-//! this into a keelrs adapter.
+//! The console view: instances' events as Flue lays them out, each dispatch under its
+//! instance's name, plus tool durations and errors.
 
 use anstyle::{AnsiColor, Style};
+use futures::{Stream, StreamExt};
+use keelrs::event::{AssistantPart, Event, Settled};
 use keelrs::store::StoredEvent;
 
 const INSTANCE_STYLE: Style = AnsiColor::Blue.on_default().bold();
@@ -22,42 +21,59 @@ const LABEL_WIDTH: usize = 11;
 /// Where a block's text starts: after the margin of 3 and the label.
 const INDENT: usize = 3 + LABEL_WIDTH;
 
-/// Prints `e`; prints nothing for a kind it does not show.
-pub fn show(e: &StoredEvent) {
-    let event = &e.event;
-    match e.kind.as_str() {
-        "dispatched" => println!(" {INSTANCE_STYLE}▸ {}{INSTANCE_STYLE:#}", e.instance),
-        "assistant_message" => {
-            for part in event["content"].as_array().into_iter().flatten() {
-                let text = part["text"].as_str().unwrap_or_default();
-                match part["type"].as_str() {
-                    Some("reasoning") => block(DIM, "thinking", text),
-                    Some("text") => block(BOLD, "assistant", text),
-                    Some("tool_call") => {
-                        let name = part["name"].as_str().unwrap_or_default();
-                        let arguments = cut(&part["arguments"].to_string(), MAX_ARGUMENT_CHARS);
+/// Prints each of `events` until they end; an error is printed, and the events of the
+/// other instances in a merged stream keep printing.
+pub async fn follow(events: impl Stream<Item = keelrs::Result<StoredEvent>>) {
+    let mut events = std::pin::pin!(events);
+    while let Some(e) = events.next().await {
+        match e {
+            Ok(e) => show(&e),
+            Err(error) => eprintln!("Stopped printing a conversation: {error}"),
+        }
+    }
+}
+
+/// Prints `e`; prints nothing for an event it does not show.
+fn show(e: &StoredEvent) {
+    match &e.event {
+        Event::Dispatched { .. } => println!(" {INSTANCE_STYLE}▸ {}{INSTANCE_STYLE:#}", e.instance),
+        Event::AssistantMessage(m) => {
+            for part in &m.content {
+                match part {
+                    AssistantPart::Reasoning(r) => block(DIM, "thinking", &r.text),
+                    AssistantPart::Text(t) => block(BOLD, "assistant", &t.text),
+                    AssistantPart::ToolCall(call) => {
+                        let arguments: Vec<_> = call
+                            .arguments
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect();
+                        let arguments = cut(&arguments.join(" "), MAX_ARGUMENT_CHARS);
+                        let name = &call.name;
                         println!("   {DIM}{:<LABEL_WIDTH$}{DIM:#}{name}  {arguments}", "tool");
                     }
                     _ => {}
                 }
             }
         }
-        "tool_result" => {
-            let (style, mark) = match event["is_error"].as_bool() {
-                Some(true) => (FAILED, '✗'),
-                _ => (PASSED, '✓'),
+        Event::ToolResult(r) => {
+            let (style, mark) = if r.is_error {
+                (FAILED, '✗')
+            } else {
+                (PASSED, '✓')
             };
             // The mark and the name fill the label; one space always follows,
             // also after a name longer than the label.
-            let name = format!("{mark} {}", event["name"].as_str().unwrap_or_default());
+            let name = format!("{mark} {}", r.name);
             let width = LABEL_WIDTH - 1;
-            println!(
-                "   {style}{name:<width$}{style:#} {} ms",
-                event["elapsed_ms"]
-            );
+            println!("   {style}{name:<width$}{style:#} {} ms", r.elapsed_ms);
         }
-        "settled" => {
-            let outcome = event["outcome"].as_str().unwrap_or_default();
+        Event::Settled(s) => {
+            let outcome = match s {
+                Settled::Replied { .. } => "replied",
+                Settled::Failed { .. } => "failed",
+                Settled::Aborted => "aborted",
+            };
             println!(
                 " {INSTANCE_STYLE}● {}  {outcome}{INSTANCE_STYLE:#}",
                 e.instance

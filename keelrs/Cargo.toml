@@ -32,6 +32,7 @@ sqlx = { workspace = true, features = ["runtime-tokio", "sqlite-bundled", "migra
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "macros", "rt", "time", "fs", "process", "io-util", "net"] }
 tokio-util.workspace = true
+tracing.workspace = true
 trait-variant.workspace = true
 uuid = { workspace = true, features = ["serde", "v7"] }
 
@@ -40,6 +41,7 @@ assert_fs.workspace = true
 # The tests use the `testing` feature.
 keelrs = { path = ".", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true
 
 [features]
 # The store contract suite (`keelrs::store::testing`) and the scripted model (`keelrs::testing`).

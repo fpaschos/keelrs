@@ -555,11 +555,11 @@ version = "0.1.0"
 dependencies = [
  "anstyle",
  "anyhow",
+ "futures",
  "keelrs",
  "schemars",
  "serde",
  "tokio",
- "tracing",
  "tracing-subscriber",
 ]
 
@@ -1320,6 +1320,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+ "tracing",
  "trait-variant",
  "uuid",
 ]

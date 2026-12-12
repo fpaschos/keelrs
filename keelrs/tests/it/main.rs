@@ -19,5 +19,6 @@ mod store;
 mod structured;
 mod subscribe;
 mod support;
+mod trace;
 mod turn_setup;
 mod turns;

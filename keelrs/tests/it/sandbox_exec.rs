@@ -5,7 +5,8 @@
 
 use std::time::Duration;
 
-use keelrs::sandbox::{self, Chunk, ExecRequest, Exit};
+use futures::{Stream, StreamExt};
+use keelrs::sandbox::{self, Chunk, ExecRequest, Execution, Exit};
 
 use crate::support::{open, temp_dir};
 
@@ -333,4 +334,10 @@ async fn run_keeps_the_last_64_mib_of_a_larger_output_without_slowing_down() {
         .unwrap();
     assert_eq!(ran.stdout.len(), 64 * 1024 * 1024);
     assert!(ran.stdout == "y\n".repeat(32 * 1024 * 1024));
+}
+
+#[test]
+fn an_execution_is_a_send_unpin_stream_of_chunks() {
+    fn check<S: Stream<Item = Chunk> + Send + Unpin + 'static>() {}
+    check::<Execution>();
 }

@@ -12,8 +12,8 @@ schemars.workspace = true
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["full"] }
 anstyle.workspace = true
-tracing.workspace = true
 tracing-subscriber.workspace = true
+futures.workspace = true
 
 [lints]
 workspace = true
