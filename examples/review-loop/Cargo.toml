@@ -1,0 +1,17 @@
+[package]
+name = "example-review-loop"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+keelrs.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+schemars.workspace = true
+serde = { workspace = true, features = ["derive"] }
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

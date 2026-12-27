@@ -1,6 +1,6 @@
 # test-housekeeping: keelrs
 
-The adapter for the `test-housekeeping` skill (see its `reference/adapter-contract.md`).
+The adapter for the `test-housekeeping` skill (see its `references/adapter-contract.md`).
 
 1. **Run**
    - Full: `cargo mutants -p keelrs -j 3 -o target/mutants-full -- --lib --tests --no-fail-fast` (about 1 hour for ~980 mutants). Output: `target/mutants-full/mutants.out`.
