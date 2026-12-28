@@ -42,7 +42,7 @@ A new feature joins the flow when it fits the note's story in a few lines. When 
 
 ## Limits
 
-- Each run makes paid model calls. The flow uses a cheap model. A cheap model can fail where keelrs is right: read the events before you call it a fault in keelrs.
+- Each run makes paid model calls. The flow uses a cheap model: a case takes 3 to 15 seconds and costs less than one cent (the events carry each reply's cost), and the cases can run at the same time. A cheap model can fail where keelrs is right: read the events before you call it a fault in keelrs.
 - The run stops after `VERIFY_TIMEOUT` seconds (default 180).
 - `tools` prints no tool result, so its weather is NOT PROVEN by the answer.
 - Restarts, locks, aborts and races are proven by `keelrs/tests/it/` with a scripted model, not here.
