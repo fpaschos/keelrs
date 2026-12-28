@@ -30,8 +30,9 @@ A small long-running **keelrs daemon**, reached over ACP (Agent Client Protocol)
 - The crew mixes agent kinds, so crew features stay in Emacs first. Emacs is fast to change: do not move a feature to Rust eagerly, even where Rust is better.
 - Emacs stays mission control when the agents run on servers.
 - keelrs needs more sandboxes than plain `local()`.
+- The order of the open issues in section 8.
 
-**Everything else here is a proposal**, including every order, default and name.
+**Everything else here is a proposal**, including every other order, default and name.
 
 ## 2. The three phases
 
@@ -59,6 +60,8 @@ A small long-running **keelrs daemon**, reached over ACP (Agent Client Protocol)
 | 8 | `bash`'s fixed description names tools that a turn may not have | Name only the tools of the turn | [read] already wrong in `build-review-loop`, whose planner and reviewer have no `edit` or `write` |
 
 Items 3 and 4 are one change: `model.stream()`, then `.finish()`. `.finish()` gives the same response, so history does not change.
+
+**Also in phase 1: #83, API polish before proc macros.** Its read-only tool preset and items 7 and 8 both change which tools an agent gets, so decide them together. It also covers instance data by reference and shorter instance ids.
 
 ### 3.2 Suggested order
 
@@ -325,17 +328,37 @@ Appendix A, section 4.1, says who detects and who restarts each case.
 
 Full reasons for and against: appendix A.
 
-## 8. Existing issues
+## 8. Existing issues and their order
 
-| Issue | Relation |
+Read on 2026-12-28. Three wayfinder maps are open: Agent ergonomics (#29), Durable, observable agent instances (#43), and Workspaces and built-in tools (#26). None of them covers the Rig upgrade, retries or time limits, so **phase 1 needs its own map**.
+
+The order, agreed with the maintainer:
+
+| Order | Issue | Map | Why there |
+|---|---|---|---|
+| 1. Phase 1 | #63 Don't run tool calls from a reply cut at the length limit | none | Item 3 of section 3.1; confirmed |
+| 1. Phase 1 | #83 API polish before proc macros | #29 | Overlaps with the smaller tool set |
+| 2. Phase 2 | #130 Reasoning visibility across providers | #43 | Emacs can then show a model's thinking |
+| 3. After the first daemon | #49 Restart: resume unsettled dispatches | #43 | Safe today, but work stops at a restart |
+| 4. After the small crew | #72 What a flow run is | #29 | The first crew keeps its flows in Emacs; its use shows what a flow needs |
+| 5. After #72 | #73 Who owns the sandbox in a flow | #29 | Until then, the daemon's session table plays this part |
+| 6. Last | #80 Proc macros | #29 | They wrap the final API |
+
+**Two blocking links to reconsider** (not changed yet):
+
+- #49 waits for #36, OTel, only because of an earlier choice of order. A daemon needs #49 first.
+- #80 waits for #62, Tell the model when its tools changed, which map #29 lists as out of scope and a nice-to-have.
+
+**One part of #72 matters sooner:** instances never leave the runtime, and a long-running daemon will feel it (section 3.5).
+
+No fixed place in the order:
+
+| Issue | When |
 |---|---|
-| #63 Don't run tool calls from a reply cut at the length limit | Phase 1, item 3; confirmed |
-| #49 Restart: resume unsettled dispatches | After the first daemon |
 | #136 A lagged subscription can start a new incarnation by itself | Before passivation |
 | #137 Limit how many tool calls run at once | Later. A waiting parent must not hold a permit while its child runs |
 | #66 Where grep and the listing run on a remote sandbox | Before a remote backend |
-| #73 Who owns the sandbox in a flow | The daemon's session table plays this part until `Run` exists |
-| #72 What a flow run is | Not needed for the first crew |
+| #36 OTel and GenAI spans; #99 Write throughput | Later |
 
 Earlier research, on unmerged branches: `research/mission-control-and-flows`, `research/agui-mission-control`, `research/sandboxes`, `research/agent-workspace-isolation`, `worktree-research-sandbox-server`. Stale there: the event bus and typed events are merged, the built-in sandboxed tools exist, and SQLite replaced "Postgres first".
 
