@@ -4,6 +4,10 @@
 .claude/settings.local.json
 .claude/worktrees/
 .env
+
+# Verification evidence (scripts/verify.sh)
+.verify/
+
 examples/build-review-loop/keel.db*
 
 # beads: the store syncs through its own remote, not through git
