@@ -4,9 +4,10 @@
 # case: a file of examples/review-loop/cases, without `.json`.
 # The key: ANTHROPIC_API_KEY, else `examples/.env` of the main checkout; only the
 # example gets it. VERIFY_TIMEOUT: seconds (default 180).
-# Evidence: answer.txt, stderr.log, build.log, facts.txt, summary.json. The last
-# line printed is the evidence folder. Exits 0 only when every check passes,
-# 2 on bad input. The checks are generic; the reader judges the answer.
+# Evidence, in .verify/<UTC time>-<example>[-<case>]/: answer.txt, stderr.log,
+# build.log, facts.txt, summary.json. The last line printed is this folder.
+# Exits 0 only when every check passes, 2 on bad input. The checks are generic;
+# the reader judges the answer.
 
 set -uo pipefail
 
@@ -22,7 +23,8 @@ load_key() { # an error in the file could print a key, so it goes nowhere
 }
 (load_key) || { echo "verify.sh: no ANTHROPIC_API_KEY=... in the environment or in $keys" >&2; exit 2; }
 
-out=$(mktemp -d "${TMPDIR:-/tmp}/keelrs-verify-$example${case:+-$case}-XXXXXX")
+out=$root/.verify/$(date -u +%Y%m%dT%H%M%SZ)-$example${case:+-$case}
+mkdir -p "$root/.verify" && mkdir "$out" || exit 2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
