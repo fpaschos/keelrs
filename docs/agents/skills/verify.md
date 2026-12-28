@@ -31,7 +31,7 @@ A new feature joins the flow when it fits the note's story in a few lines. When 
 
 ## Harness
 
-`scripts/verify.sh <example> [case]` builds the example, runs it from an empty folder, and prints its evidence folder. It needs `ANTHROPIC_API_KEY` in the environment. When the key is missing, ask the user to start the session with it.
+`scripts/verify.sh <example> [case]` builds the example, runs it from an empty folder, and prints its evidence folder. It takes the key from `ANTHROPIC_API_KEY`, else from `examples/.env` of the main checkout, and gives it only to the example. When both are missing, ask the user to create the file (`examples/README.md`).
 
 ## Look
 
