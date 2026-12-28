@@ -582,6 +582,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-review-loop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "keelrs",
+ "schemars",
+ "serde",
+ "tokio",
+]
+
+[[package]]
 name = "example-skills"
 version = "0.1.0"
 dependencies = [

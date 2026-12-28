@@ -1,0 +1,4 @@
+[
+  {"name": "coffee", "brief": "Say how to store the beans.", "ready": false},
+  {"name": "tea", "brief": "Say in two sentences how long green tea steeps.", "ready": true}
+]
