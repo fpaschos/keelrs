@@ -1,12 +1,43 @@
 #!/usr/bin/env bash
-# Git runs this before each commit, in the root of the checkout. A failed check
-# stops the commit. Set up once per clone: git config core.hooksPath .githooks
+# Git runs this before each commit, in the root of the checkout: run the checks
+# on the files as the commit will have them. A failed check stops the commit.
+# Set up once per clone: git config core.hooksPath .githooks
+
+set -uo pipefail
+blocked() { echo "Commit blocked: $1" >&2; exit 1; }
+
+# With no other work in the checkout, its files are the commit's files.
+clean=false
+git diff --quiet && [[ -z $(git ls-files --others --exclude-standard) ]] && clean=true
+
+# write-tree gives the commit's own files, also for `git commit <path>`.
+root=$PWD
+tree=$(git write-tree) && gitdir=$(git rev-parse --absolute-git-dir) ||
+  blocked "could not read the staged files."
 
 # Git's variables for this hook (GIT_DIR, GIT_INDEX_FILE) would point the git
 # commands of the checks and tests at this repo.
 unset $(git rev-parse --local-env-vars)
 
-scripts/checks.sh --if-changed || {
-  echo "Commit blocked: scripts/checks.sh --if-changed failed." >&2
-  exit 1
-}
+if ! $clean; then
+  # Check a temporary git worktree with the commit's files, so unstaged work does
+  # not count and stays as it is. One path per checkout: a run that was stopped
+  # is cleaned up by the next, and build caches that go by path stay useful.
+  copy=${TMPDIR:-/tmp}
+  copy=${copy%/}/keelrs-commit-$(git hash-object --stdin <<<"$gitdir" | cut -c1-12)
+  clean_up() {
+    cd "$root" && git worktree remove --force "$copy" 2>/dev/null
+    rm -rf "$copy"
+    git worktree prune
+  }
+  clean_up
+  trap clean_up EXIT
+  git worktree add --quiet --detach --no-checkout "$copy" HEAD && cd "$copy" &&
+    git read-tree --reset -u "$tree" || blocked "could not copy the staged files."
+  # Share the build folders, so the dependencies are not built again.
+  mkdir -p "$root/target" "$root/examples/target" &&
+    ln -s "$root/target" target && ln -s "$root/examples/target" examples/target ||
+    blocked "could not share the build folders."
+fi
+
+scripts/checks.sh --if-changed || blocked "scripts/checks.sh --if-changed failed."
