@@ -1,6 +1,6 @@
 # Core ships the in-memory and SQLite stores
 
-`keelrs` core ships two `StoreBackend`s: the in-memory store and SQLite, each a constructor on `Store` (`Store::in_memory()`, `Store::sqlite(path)`), as core ships only the local sandbox. Every other database comes as an opt-in crate that hands its backend to `Store::new`, or later as a second core constructor. SQLite is always compiled. It usually serves one runtime, which hosts many agents and flows; several runtimes on one machine work, with one writer at a time; replicas on several machines use Postgres. Its queries are checked at run time: the store's tests run each one against a real database in `cargo test`, so no build needs a database, a `DATABASE_URL` or committed query data. Decided on [Storage: the sqlx event store](https://github.com/fpaschos/keelrs/issues/91).
+`keelrs` core ships two `StoreBackend`s: the in-memory store and SQLite, each a constructor on `Store` (`Store::in_memory()`, `Store::sqlite(path)`), as core ships only the local sandbox. Every other database comes as an opt-in crate that hands its backend to `Store::new`, or later as a second core constructor. SQLite is always compiled. It usually serves one runtime, which hosts many agents and flows; several runtimes on one machine work, with one writer at a time; replicas on several machines use Postgres. Its queries are checked at run time: the store's tests run each one against a real database in `cargo test`, so no build needs a database, a `DATABASE_URL` or committed query data.
 
 ## Considered Options
 

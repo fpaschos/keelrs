@@ -9,13 +9,3 @@
 .verify/
 
 examples/build-review-loop/keel.db*
-
-# beads: the store syncs through its own remote, not through git
-.dolt/
-.beads-credential-key
-*.gate.lock*
-.beads/backup/
-.beads/issues.jsonl
-.beads/search-history.json
-.beads/tree-state.json
-.bv/

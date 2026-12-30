@@ -1,5 +1,5 @@
 //! Flow: keelrs working on keelrs, in a sandbox it reaches only by bytes. The host seeds `main`
-//! into the sandbox as a bundle; a planner picks the next `agent-ready` issue; an implementer
+//! into the sandbox as a bundle; a planner picks the next unblocked issue; an implementer
 //! changes the clone and a reviewer on another model reads the change, its findings going back
 //! to the same implementer conversation, until it approves or [`MAX_ROUNDS`] run out. The flow
 //! then commits, harvests the branch as a bundle, pushes it and opens a pull request.
@@ -153,7 +153,7 @@ async fn main() -> anyhow::Result<()> {
         .await?
         .issue
     else {
-        println!("Nothing to do: no agent-ready issue is unblocked.");
+        println!("Nothing to do: no open issue is unblocked.");
         return Ok(());
     };
 

@@ -12,8 +12,7 @@ pub fn issues(host: &Sandbox) -> Tool {
     let host = host.clone();
     Tool::host(
         "issues",
-        "List the open issues labelled `agent-ready`, with their number, title, body and labels, \
-         as JSON.",
+        "List the open issues, with their number, title, body and labels, as JSON.",
         async move |_: ToolCall<()>| {
             host.run([
                 "gh",
@@ -21,8 +20,6 @@ pub fn issues(host: &Sandbox) -> Tool {
                 "list",
                 "--state",
                 "open",
-                "--label",
-                "agent-ready",
                 "--json",
                 "number,title,body,labels",
             ])
