@@ -41,7 +41,7 @@ Redaction lowers the odds of a key reaching the model and its provider's logs. I
 
 ## Known gaps
 
-- **Two changes to one file in one reply can race**: calls of one reply run at once. [How a reply's tool calls are ordered](https://github.com/fpaschos/keelrs/issues/35).
-- **A listing walks ignored directories** (`target/`, `.git/`) before dropping them. [Where grep and the listing run on a remote sandbox](https://github.com/fpaschos/keelrs/issues/66).
+- **Two changes to one file in one reply can race**: calls of one reply run at once.
+- **A listing walks ignored directories** (`target/`, `.git/`) before dropping them.
 - **A case-only rename is refused on a case-insensitive filesystem** (macOS by default): `move Readme.md README.md` resolves both to one file and is refused as "the same file".
 - **A dangling link cannot be removed**: `delete` follows it to its missing target and says "no such file".

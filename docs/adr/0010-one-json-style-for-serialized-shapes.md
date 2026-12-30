@@ -11,8 +11,6 @@ Every shape keelrs serializes (stored events, `StoredEvent`, and later the bus, 
 - **G. No third-party type is serialized directly** into a stored or public shape. keelrs mirrors it with its own types and converts at the edge, so a dependency upgrade cannot change keelrs's JSON. This makes ADR 0004 rule 1 general.
 - **H. An exception needs a written reason** in its ticket or an ADR, such as a shape that an external protocol fixes.
 
-Decided on [The agent instance's events](https://github.com/fpaschos/keelrs/issues/47).
-
 ## Considered Options
 
 - **A cleanup pass after serde** that removes every `null`, `false` and `[]`: one function, no attributes, but it also enters foreign data and changes its meaning (rule C).
