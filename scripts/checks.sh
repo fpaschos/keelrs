@@ -2,9 +2,9 @@
 # Run the checks (fmt, clippy, test, deny) in both workspaces.
 #   usage: scripts/checks.sh [--if-changed]
 # --if-changed: skip when no Rust-relevant file differs from HEAD (staged or
-# not), for a pre-commit check. fmt runs first: when it fails,
-# the slow checks are skipped. Exits 1 with the failed checks and the last 80
-# lines of output.
+# not), for a pre-commit check. Without it, the test of .githooks/pre-commit
+# runs too. fmt runs first: when it fails, the slow checks are skipped. Exits 1
+# with the failed checks and the last 80 lines of output.
 
 set -uo pipefail
 
@@ -26,6 +26,7 @@ run() {
   "$@" >>"$log" 2>&1 || failed+=("$label")
 }
 
+[[ ${1:-} == --if-changed ]] || run "pre-commit hook" .githooks/test-pre-commit.sh
 for m in "${manifests[@]}"; do
   run "$m: fmt" cargo fmt --all --check --manifest-path "$m" -- --color never
 done
