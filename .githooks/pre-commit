@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Git runs this before each commit, in the root of the checkout. A failed check
+# stops the commit. Set up once per clone: git config core.hooksPath .githooks
+
+# Git's variables for this hook (GIT_DIR, GIT_INDEX_FILE) would point the git
+# commands of the checks and tests at this repo.
+unset $(git rev-parse --local-env-vars)
+
+scripts/checks.sh --if-changed || {
+  echo "Commit blocked: scripts/checks.sh --if-changed failed." >&2
+  exit 1
+}

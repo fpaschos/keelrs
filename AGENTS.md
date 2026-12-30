@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Setup
+
+Once per clone: `git config core.hooksPath .githooks`. Git then runs `scripts/checks.sh --if-changed` before each commit, and refuses the commit when it fails.
+
 ## Success metrics
 
 Judge every API-shaping change on two metrics, before and after, and report both:
