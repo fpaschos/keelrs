@@ -5,7 +5,7 @@ Talk to a [keelrs](../keelrs) agent from any client of [ACP](https://agentclient
 > **Use it in a throwaway folder only.** The agent has every built-in tool, with no limit and no permission request. Its `bash` can do all that you can, also outside the session's folder.
 
 - `keelrsd serve` is the daemon. It hosts the agent and every conversation.
-- `keelrsd acp` is a pipe: it copies bytes between its stdin and stdout and the daemon's socket. The client starts one for each session.
+- `keelrsd acp` is a pipe: it copies bytes between its stdin and stdout and the daemon's socket. The client starts one for each session. Before that, it gives the daemon the variables of its [crew](#in-a-crew), if it has any.
 
 Both use `$HOME/.keelrs/keelrsd.sock`, in a folder that only you can open. There is no configuration and no network port.
 
@@ -33,12 +33,38 @@ Then let the client run `keelrsd acp`. For example, Emacs with [agent-shell](htt
 
 `agent-shell--make-acp-client` is a private name of agent-shell, but its built-in agents use it too.
 
+## In a crew
+
+[agent-workspace](https://github.com/smyrgeorge/agent-workspace) runs a crew of coding agents on one project, from Emacs. A keelrs agent can have a role in it, next to Claude Code. Use it in a throwaway repository only.
+
+1. Add the kind `keelrs` to your Emacs configuration, after `my/keelrs-config` from above:
+
+   ```elisp
+   (with-eval-after-load 'agent-workspace-session
+     (add-to-list 'agent-workspace-kinds '(keelrs :config my/keelrs-config)))
+   ```
+
+2. Copy the `investigator` role that agent-workspace ships to `.agent-workspace/roles/investigator.md` in your project (`M-x agent-workspace-copy-role`), and add this line to its front matter:
+
+   ```yaml
+   kind: keelrs
+   ```
+
+3. Start the daemon in a terminal of your own, not in an agent's shell: agent-workspace takes a command below an agent's process for that agent's. `bd`, `git` and `emacsclient` must be on that terminal's `PATH`.
+
+What is different for an agent of a crew:
+
+- **Variables**: the session's commands get `BEADS_ACTOR`, `BEADS_DIR`, `AGENT_WORKSPACE_AGENT` and `AGENT_WORKSPACE_PROJECT` from the crew, and nothing else from the pipe's environment.
+- **Tools**: the role's `tools` and `deny` have no effect yet. The agent has every built-in tool.
+- **Model**: a `model:` in the role is a keelrs id, such as `anthropic/claude-sonnet-5-5`.
+- **The end**: a closed pipe cancels the running message, and stops its command. The crew ends an agent so, and gives its issue to another.
+
 ## What it does
 
-- **Methods**: `initialize`, `session/new` (it reads `cwd` and `systemPrompt`), `session/prompt`, `session/cancel`.
+- **Methods**: `initialize`, `session/new` (it reads `cwd` and `systemPrompt`), `session/prompt`, `session/cancel`, and `session/set_model` before the first message.
 - **Messages**: text and resource links. An image, a sound or an embedded file is refused.
 - **A failed message** (a wrong key, for example) is an error with the reason. Nothing is retried: send the message again.
-- **A closed pipe** does not cancel: the running message goes on to its end.
+- **A closed pipe** does not cancel: the running message goes on to its end. In a [crew](#in-a-crew) it cancels.
 - **Ctrl-C, SIGTERM or a closed terminal** stops the daemon, and every command that a session runs.
 
 ## What it does not do

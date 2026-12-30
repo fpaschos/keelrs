@@ -24,12 +24,18 @@ struct Client {
 
 impl Client {
     async fn of(daemon: &Arc<Daemon>) -> Self {
+        Self::in_crew(daemon, json!({})).await
+    }
+
+    /// A client whose pipe has the variables of `crew`.
+    async fn in_crew(daemon: &Arc<Daemon>, crew: Value) -> Self {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         tokio::spawn(Arc::clone(daemon).talk(theirs));
         let mut client = Self {
             daemon: BufReader::new(ours),
             updates: Vec::new(),
         };
+        client.send(crew).await;
         client
             .call("initialize", json!({"protocolVersion": 1}))
             .await;
@@ -67,6 +73,11 @@ impl Client {
         self.send(json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
             .await;
         self.answer(1).await
+    }
+
+    async fn set_model(&mut self, session: &str, model: &str) -> Value {
+        let set = json!({"sessionId": session, "modelId": model});
+        self.call("session/set_model", set).await
     }
 
     /// Opens a session in `folder`; its id.
@@ -227,6 +238,91 @@ async fn the_system_prompt_is_the_instructions_and_an_unknown_mode_is_refused() 
     new["systemPrompt"]["mode"] = "override".into();
     let refused = client.call("session/new", new).await;
     assert_eq!(refused["error"]["code"], -32602);
+}
+
+#[tokio::test]
+async fn a_model_set_before_the_first_message_is_used_and_refused_after_it() {
+    let model = ScriptedModel::new().reply("One.").reply("Two.");
+    let (_daemon, mut client, _folder, session) = start(&model).await;
+
+    let set = client
+        .set_model(&session, "anthropic/claude-haiku-4-5")
+        .await;
+    assert_eq!(set["result"], json!({}));
+    client.prompt(&session).await;
+    let refused = client.set_model(&session, "anthropic/other").await;
+    assert_eq!(refused["error"]["code"], -32602);
+    client.prompt(&session).await;
+
+    let used: Vec<_> = model.requests().into_iter().map(|r| r.model).collect();
+    assert_eq!(used, ["anthropic/claude-haiku-4-5"; 2]);
+}
+
+#[tokio::test]
+async fn a_cancel_before_the_first_message_leaves_the_session_open() {
+    let model = ScriptedModel::new().reply("Hello.");
+    let (_daemon, mut client, _folder, session) = start(&model).await;
+    client.send(cancel(&session)).await;
+    let answer = client.prompt(&session).await;
+    assert_eq!(answer["result"]["stopReason"], "end_turn");
+}
+
+#[tokio::test]
+async fn each_session_has_the_variables_of_its_own_crew() {
+    let show = json!({"command": "echo \"[$BEADS_ACTOR]\""});
+    let mut model = ScriptedModel::new();
+    for _ in 0..3 {
+        model = model.calls([("c1", "bash", show.clone())]).reply("Done.");
+    }
+    let (daemon, mut outsider, folder, alone) = start(&model).await;
+    let mut iris = Client::in_crew(&daemon, json!({"BEADS_ACTOR": "iris"})).await;
+    let mut otto = Client::in_crew(&daemon, json!({"BEADS_ACTOR": "otto"})).await;
+    let (hers, his) = (iris.open(&folder).await, otto.open(&folder).await);
+
+    for (client, session, name) in [
+        (&mut iris, hers, "[iris]"),
+        (&mut otto, his, "[otto]"),
+        (&mut outsider, alone, "[]"),
+    ] {
+        client.prompt(&session).await;
+        let output = &client.updates[1]["content"][0]["content"]["text"];
+        assert_eq!(output, &format!("{name}\n[exit code 0]"));
+    }
+}
+
+#[tokio::test]
+async fn a_closed_pipe_stops_the_command_of_a_crews_agent_only() {
+    let command = "trap 'touch stopped; exit' TERM; touch started; sleep 2 & wait; touch finished";
+    for (crew, end, never) in [
+        (
+            json!({"AGENT_WORKSPACE_AGENT": "iris"}),
+            "stopped",
+            "finished",
+        ),
+        (json!({}), "finished", "stopped"),
+    ] {
+        let model = ScriptedModel::new().calls([("c1", "bash", json!({"command": command}))]);
+        let (daemon, _, folder, _) = start(&model).await;
+        let mut client = Client::in_crew(&daemon, crew).await;
+        let session = client.open(&folder).await;
+        client.send(prompt(&session)).await;
+        appears(&folder, "started").await;
+
+        drop(client);
+
+        appears(&folder, end).await;
+        assert!(!folder.child(never).exists());
+    }
+}
+
+/// Waits until `folder` has the file `name`.
+async fn appears(folder: &TempDir, name: &str) {
+    let there = async {
+        while !folder.child(name).exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(TIMEOUT, there).await.expect(name);
 }
 
 #[tokio::test]

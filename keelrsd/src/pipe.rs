@@ -1,4 +1,5 @@
-//! `keelrsd acp`: copies bytes between stdin, stdout and the daemon's socket.
+//! `keelrsd acp`: tells the daemon of the client's crew, then copies bytes
+//! between stdin, stdout and the daemon's socket.
 
 use std::io;
 use std::net::Shutdown;
@@ -6,6 +7,7 @@ use std::os::unix::net::UnixStream;
 
 use anyhow::{Context as _, Result};
 
+use crate::crew::Crew;
 use crate::socket;
 
 /// Copies until either side closes. Plain threads, so that a read of stdin
@@ -19,6 +21,7 @@ pub(crate) fn run() -> Result<()> {
         )
     })?;
     let mut up = daemon.try_clone()?;
+    Crew::here().send(&mut up).context("the connection broke")?;
     std::thread::spawn(move || {
         // The daemon sees the end of stdin, and closes its side.
         io::copy(&mut io::stdin().lock(), &mut up)

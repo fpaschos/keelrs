@@ -5,6 +5,7 @@
 //! stdin and stdout. See the crate's README.
 
 mod convert;
+mod crew;
 mod daemon;
 mod pipe;
 mod serve;

@@ -27,32 +27,12 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from processes import CREW, kill_left, running, until
+
 KEELRSD = sys.argv[1]
 OUT = Path(sys.argv[2])
 ANSWER = 90  # seconds a model may take to answer
 CLOSED = {"closed": True}
-
-
-def until(ready, seconds):
-    """Whether `ready()` comes true within `seconds`."""
-    end = time.monotonic() + seconds
-    while not (done := ready()) and time.monotonic() < end:
-        time.sleep(0.05)
-    return bool(done)
-
-
-def running(folder):
-    """The processes that work in `folder` or below it: pid and command.
-
-    Another job can run the same command, so a command line does not say whose it is.
-    """
-    # `+D` is the folder and all below it. Its exit code does not say whether it found any.
-    lsof = ["lsof", "-atw", "-u", str(os.getuid()), "-d", "cwd", "+D", folder]
-    pids = subprocess.run(lsof, capture_output=True, text=True).stdout.split()
-    if not pids:
-        return []
-    shown = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout
-    return [line.strip() for line in shown.splitlines()]
 
 
 class Case:
@@ -71,7 +51,7 @@ class Case:
         self.checks.append({"name": f"{self.name}: {name}", "ok": bool(ok), "detail": str(detail)[:300]})
 
     def env(self, **changes):
-        env = {**os.environ, "HOME": str(self.home), **changes}
+        env = {**os.environ, "HOME": str(self.home), **dict.fromkeys(CREW), **changes}
         return {name: value for name, value in env.items() if value is not None}
 
     def serve(self, **env):
@@ -86,8 +66,8 @@ class Case:
         until(lambda: daemon.poll() is not None or "listening" in log.read_text(), 10)
         return daemon
 
-    def client(self):
-        client = Client(self, len(self.clients) + 1)
+    def client(self, **env):
+        client = Client(self, len(self.clients) + 1, env)
         self.clients.append(client)
         return client
 
@@ -103,21 +83,19 @@ class Case:
             if daemon.poll() is None:
                 daemon.terminate()
                 daemon.wait(10)
-        for line in running(self.root):
-            with contextlib.suppress(ProcessLookupError):  # it ended by itself
-                os.kill(int(line.split()[0]), signal.SIGKILL)
+        kill_left(self.root)
         shutil.rmtree(self.root)
 
 
 class Client:
     """One `keelrsd acp` and the JSON lines on its stdin and stdout."""
 
-    def __init__(self, case, n):
+    def __init__(self, case, n, env):
         self.wire = (OUT / f"{case.name}-client-{n}.jsonl").open("w")
         self.errors = OUT / f"{case.name}-client-{n}.stderr.log"
         with self.errors.open("w") as errors:
             self.pipe = subprocess.Popen(
-                [KEELRSD, "acp"], env=case.env(ANTHROPIC_API_KEY=None),
+                [KEELRSD, "acp"], env=case.env(ANTHROPIC_API_KEY=None, **env),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
             )
         self.ids = 0
@@ -364,6 +342,54 @@ def detach(case):
     case.check("the daemon runs", daemon.poll() is None)
 
 
+def crew(case):
+    """Two agents of a crew: each one's variables, its model, and its end."""
+    daemon = case.serve()
+    show = "; ".join(f'echo "{name}=${name}"' for name in (*CREW, "NOT_THE_CREWS"))
+    agents = {}
+    for name in ("iris", "otto"):
+        given = dict(zip(CREW, (name, f"/{name}/.beads", name, f"/{name}")))
+        client = case.client(**given, NOT_THE_CREWS="seen")
+        agents[name] = client, client.session(case.folder(name)), given
+    outsider = case.client()
+    alone = outsider.session(case.folder("outsider"))
+    asked = outsider.prompt(alone, run(show))
+    ids = {name: client.prompt(session, run(show)) for name, (client, session, _) in agents.items()}
+    for name, (client, session, given) in agents.items():
+        answer = client.answer(ids[name])
+        lines = client.output(session).splitlines()
+        own = all(f"{key}={value}" in lines for key, value in given.items())
+        case.check(f"{name}: bash has its own four variables", own, lines or answer)
+        case.check(f"{name}: and no other of the pipe's", "NOT_THE_CREWS=" in lines, lines)
+    outsider.answer(asked)
+    lines = outsider.output(alone).splitlines()
+    case.check("a client of no crew has none", all(f"{key}=" in lines for key in CREW), lines)
+
+    client = case.client()
+    session = client.session(case.folder("model"))
+    model = {"sessionId": session, "modelId": "no-such-provider/model"}
+    answer = client.call("session/set_model", model, 10)
+    case.check("a model is accepted before the first message", "result" in answer, answer)
+    answer = client.answer(client.prompt(session, "Hello"))
+    case.check("and the session uses it", "no-such-provider" in str(answer.get("error")), answer)
+    answer = client.call("session/set_model", model, 10)
+    case.check("after the first message it is refused", "first message" in str(answer.get("error")), answer)
+
+    client = agents["iris"][0]
+    folder = case.folder("stopped")
+    session = client.session(folder)
+    start_command(case, client, session, folder, "touch started; sleep 5; touch finished")
+    client.pipe.terminate()
+    case.check("when the crew stops, its command is gone within 3 s", until(lambda: not running(folder), 3), running(folder))
+    ended = time.monotonic() + 5
+    client, session, _ = agents["otto"]
+    answer = client.answer(client.prompt(session, "Reply with the word pelican."))
+    case.check("the other agent goes on", stop_reason(answer) == "end_turn", answer)
+    time.sleep(max(0, ended - time.monotonic()))
+    case.check("it did not finish", not (folder / "finished").exists())
+    case.check("the daemon runs", daemon.poll() is None)
+
+
 def cleanup(case):
     """What the end of a case kills, next to an unrelated job that runs the same command."""
     ended = Case("ended")
@@ -380,7 +406,7 @@ def cleanup(case):
             process.wait()
 
 
-CASES = {f.__name__: f for f in (talk, cancel, stop, failure, start, detach, cleanup)}
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, start, detach, crew, cleanup)}
 
 
 def main(names):

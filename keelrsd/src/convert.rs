@@ -1,12 +1,26 @@
 //! What a client sends as keelrs reads it, and what keelrs records as ACP shows it.
 
 use agent_client_protocol::v1::schema::{
-    ContentBlock, ContentChunk, SessionUpdate, StopReason, SystemPrompt, SystemPromptMode,
-    ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    ContentBlock, ContentChunk, SessionId, SessionUpdate, StopReason, SystemPrompt,
+    SystemPromptMode, ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
-use agent_client_protocol::{Error, ErrorCode};
+use agent_client_protocol::{Error, ErrorCode, JsonRpcRequest, JsonRpcResponse};
 use keelrs::event::{AssistantPart, Event, ResultPart, Settled, ToolCallPart, ToolResult};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// `session/set_model`: not in the ACP schema, but clients such as agent-shell
+/// send it to an agent that lists no models.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "session/set_model", response = SetModelResponse)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SetModelRequest {
+    pub(crate) session_id: SessionId,
+    pub(crate) model_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonRpcResponse)]
+pub(crate) struct SetModelResponse {}
 
 /// An error whose message a client shows its user.
 #[expect(clippy::needless_pass_by_value, reason = "`map_err` gives it a value")]
