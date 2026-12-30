@@ -19,7 +19,7 @@ Change manifests and dependencies only through `cargo`, never by hand-editing `C
 
 - Dependencies: `cargo add` / `cargo remove` (with `-p <crate>` or `--manifest-path`, `--features`, `--dev`, `--build`).
 - Pins live only in each workspace's `[workspace.dependencies]`, as exact `=` versions (ADR 0001, 0002). A new crate: seed its pin there by hand, then `cargo add -p <crate> <name>` with **no version**, so it writes `workspace = true`. Seed and add together: `cargo remove` deletes every unused workspace entry.
-- `keelrs` in an example: hand-write `keelrs.workspace = true`; `cargo add` fails on it.
+- `keelrs` in an example or in `keelrsd`: hand-write `keelrs.workspace = true`; `cargo add` fails on it.
 - New crates or examples: `cargo new` / `cargo init` (e.g. `cargo new --vcs none examples/<name>`).
 - Lock file: `cargo update` / `cargo generate-lockfile`.
 - Upgrades: `cargo upgrade --pinned --incompatible allow --dry-run` (from `cargo-edit`, installed) to see what's behind (`cargo outdated` reports an `=` pin as current); drop `--dry-run` to raise the pins; `cargo set-version` for crate versions. A version younger than the 14-day cooldown (ADR 0001) fails the next resolve: lower its pin to the version the error suggests.

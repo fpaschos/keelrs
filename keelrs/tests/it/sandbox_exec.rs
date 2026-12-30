@@ -23,6 +23,24 @@ async fn gone(sb: &keelrs::sandbox::Sandbox, pid: &str) -> bool {
     false
 }
 
+/// Whether process `pid` ends within 5 s, checked on the host: for a test
+/// whose runtime is gone.
+#[allow(clippy::disallowed_types)]
+fn gone_from_host(pid: &str) -> bool {
+    for _ in 0..50 {
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        if !alive.success() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
 #[tokio::test]
 async fn a_command_starts_in_the_work_dir_and_reports_its_exit() {
     let dir = temp_dir();
@@ -181,7 +199,6 @@ async fn dropping_an_execution_kills_its_group() {
 }
 
 #[test]
-#[allow(clippy::disallowed_types)] // with its runtime gone, the check runs on the host
 fn a_command_does_not_outlive_its_runtime() {
     let dir = temp_dir();
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -202,18 +219,43 @@ fn a_command_does_not_outlive_its_runtime() {
     // The execution outlives the runtime, so only the runtime's end can stop it.
     drop(runtime);
     drop(running);
-    for _ in 0..50 {
-        let alive = std::process::Command::new("kill")
-            .args(["-0", &pid])
-            .stderr(std::process::Stdio::null())
-            .status()
+    assert!(
+        gone_from_host(&pid),
+        "the background sleep outlived its runtime"
+    );
+}
+
+#[test]
+fn a_command_does_not_outlive_a_runtime_that_ends_as_it_starts() {
+    let dir = temp_dir();
+    // On one thread, nothing polls the command's task before the runtime ends.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let pid = dir.join("pid");
+    let running = runtime.block_on(async {
+        let sb = open(&dir).await;
+        let running = sb
+            .exec(ExecRequest::shell(format!(
+                "echo $$ > {}; sleep 30; true",
+                pid.display()
+            )))
+            .await
             .unwrap();
-        if !alive.success() {
-            return;
+        // Blocks the thread on purpose, until the command runs.
+        while std::fs::read_to_string(&pid).unwrap_or_default().is_empty() {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    panic!("the background sleep outlived its runtime");
+        running
+    });
+    drop(runtime);
+    drop(running);
+    let pid = std::fs::read_to_string(pid).unwrap();
+    assert!(
+        gone_from_host(pid.trim()),
+        "the command outlived its runtime"
+    );
 }
 
 #[tokio::test]

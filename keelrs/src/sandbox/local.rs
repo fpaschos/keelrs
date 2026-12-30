@@ -317,7 +317,10 @@ impl SandboxBackend for LocalBackend {
         };
         let mut command = CommandWrap::from(command);
         command.wrap(ProcessSession);
-        let mut child = command.spawn().map_err(&failed)?;
+        let mut group = Group {
+            child: command.spawn().map_err(&failed)?,
+            seen_through: false,
+        };
         drop(command); // closes our end of a merged pipe
 
         let (send, output) = mpsc::channel(QUEUED_CHUNKS);
@@ -331,7 +334,7 @@ impl SandboxBackend for LocalBackend {
                 cut.clone(),
             )));
         }
-        if let Some(stdout) = child.stdout().take() {
+        if let Some(stdout) = group.child.stdout().take() {
             pumps.push(tokio::spawn(pump(
                 stdout,
                 Chunk::Out,
@@ -339,17 +342,17 @@ impl SandboxBackend for LocalBackend {
                 cut.clone(),
             )));
         }
-        if let Some(stderr) = child.stderr().take() {
+        if let Some(stderr) = group.child.stderr().take() {
             pumps.push(tokio::spawn(pump(stderr, Chunk::Err, send, cut.clone())));
         }
-        if let (Some(mut stdin), Some(bytes)) = (child.stdin().take(), request.stdin) {
+        if let (Some(mut stdin), Some(bytes)) = (group.child.stdin().take(), request.stdin) {
             tokio::spawn(async move { stdin.write_all(&bytes).await.ok() });
         }
 
         let (stop, stopped) = oneshot::channel();
         let (send_exit, exit) = oneshot::channel();
         tokio::spawn(async move {
-            let exit = drive(child, pumps, cut, request.timeout, stopped).await;
+            let exit = drive(group, pumps, cut, request.timeout, stopped).await;
             send_exit.send(exit.map_err(failed)).ok();
         });
         let exit = async move {
@@ -372,22 +375,18 @@ fn apply(vars: &mut Vec<(String, String)>, changes: Vec<(String, Option<String>)
     }
 }
 
-/// Waits for `child` to end, or stops it at its `timeout` or once `stopped`:
+/// Waits for `group`'s child to end, or stops it at its `timeout` or once `stopped`:
 /// SIGTERM to its group, then SIGKILL [`GRACE`] later or once it exited.
 /// Whatever is left in its group then has [`LEFTOVER`] to close the pipes
 /// before it is killed and the pumps are `cut`. A stop that comes while it
 /// ends still ends it as [`Exit::Killed`].
 async fn drive(
-    child: Box<dyn ChildWrapper>,
+    mut group: Group,
     pumps: Vec<JoinHandle<()>>,
     cut: CancellationToken,
     timeout: Option<Duration>,
     mut stopped: oneshot::Receiver<()>,
 ) -> io::Result<Exit> {
-    let mut group = Group {
-        child,
-        seen_through: false,
-    };
     let ended = tokio::select! {
         status = group.child.wait() => Ok(status),
         () = tokio::time::sleep(timeout.unwrap_or(Duration::MAX)) => Err(Exit::TimedOut),
@@ -423,7 +422,8 @@ async fn drive(
 }
 
 /// A command's process group, killed when dropped before [`drive`] saw it
-/// through, as when the runtime it ran on shuts down.
+/// through, as when the runtime it ran on shuts down, also before the first
+/// poll of `drive`.
 struct Group {
     child: Box<dyn ChildWrapper>,
     seen_through: bool,

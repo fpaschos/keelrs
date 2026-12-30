@@ -1,0 +1,414 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""A plain ACP client that uses keelrsd as its user does. scripts/verify.sh runs it.
+
+usage: verify-keelrsd.py <keelrsd> <evidence folder> [case]
+
+Each case gets a HOME, a daemon and session folders of its own, so the cases run
+at the same time. The evidence folder gets, per case, each daemon's log and each
+client's wire (`>` sent, `<` received). Prints each check as a line of JSON, once
+its case ends. The key comes from ANTHROPIC_API_KEY.
+"""
+
+import contextlib
+import json
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+KEELRSD = sys.argv[1]
+OUT = Path(sys.argv[2])
+ANSWER = 90  # seconds a model may take to answer
+CLOSED = {"closed": True}
+
+
+def until(ready, seconds):
+    """Whether `ready()` comes true within `seconds`."""
+    end = time.monotonic() + seconds
+    while not (done := ready()) and time.monotonic() < end:
+        time.sleep(0.05)
+    return bool(done)
+
+
+def running(folder):
+    """The processes that work in `folder` or below it: pid and command.
+
+    Another job can run the same command, so a command line does not say whose it is.
+    """
+    # `+D` is the folder and all below it. Its exit code does not say whether it found any.
+    lsof = ["lsof", "-atw", "-u", str(os.getuid()), "-d", "cwd", "+D", folder]
+    pids = subprocess.run(lsof, capture_output=True, text=True).stdout.split()
+    if not pids:
+        return []
+    shown = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout
+    return [line.strip() for line in shown.splitlines()]
+
+
+class Case:
+    def __init__(self, name):
+        self.name = name
+        self.checks = []
+        # Not in TMPDIR: a socket's path has at most 103 bytes on macOS.
+        self.root = Path(tempfile.mkdtemp(prefix="keelrsd-", dir="/tmp")).resolve()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.socket = self.home / ".keelrs" / "keelrsd.sock"
+        self.daemons = []
+        self.clients = []
+
+    def check(self, name, ok, detail=""):
+        self.checks.append({"name": f"{self.name}: {name}", "ok": bool(ok), "detail": str(detail)[:300]})
+
+    def env(self, **changes):
+        env = {**os.environ, "HOME": str(self.home), **changes}
+        return {name: value for name, value in env.items() if value is not None}
+
+    def serve(self, **env):
+        """Starts `keelrsd serve`, and waits until it takes a connection or ends."""
+        log = OUT / f"{self.name}-serve-{len(self.daemons) + 1}.log"
+        with log.open("w") as out:
+            daemon = subprocess.Popen(
+                [KEELRSD, "serve"], env=self.env(**env), stdin=subprocess.DEVNULL, stdout=out, stderr=out
+            )
+        daemon.log = log
+        self.daemons.append(daemon)
+        until(lambda: daemon.poll() is not None or "listening" in log.read_text(), 10)
+        return daemon
+
+    def client(self):
+        client = Client(self, len(self.clients) + 1)
+        self.clients.append(client)
+        return client
+
+    def folder(self, name):
+        folder = self.root / name
+        folder.mkdir()
+        return folder
+
+    def close(self):
+        for client in self.clients:
+            client.kill()
+        for daemon in self.daemons:
+            if daemon.poll() is None:
+                daemon.terminate()
+                daemon.wait(10)
+        for line in running(self.root):
+            with contextlib.suppress(ProcessLookupError):  # it ended by itself
+                os.kill(int(line.split()[0]), signal.SIGKILL)
+        shutil.rmtree(self.root)
+
+
+class Client:
+    """One `keelrsd acp` and the JSON lines on its stdin and stdout."""
+
+    def __init__(self, case, n):
+        self.wire = (OUT / f"{case.name}-client-{n}.jsonl").open("w")
+        self.errors = OUT / f"{case.name}-client-{n}.stderr.log"
+        with self.errors.open("w") as errors:
+            self.pipe = subprocess.Popen(
+                [KEELRSD, "acp"], env=case.env(ANTHROPIC_API_KEY=None),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
+            )
+        self.ids = 0
+        self.answers = {}
+        self.arrived = threading.Condition()
+        self.updates = []
+        self.not_json = []
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def read(self):
+        for line in self.pipe.stdout:
+            self.wire.write(f"< {line}")
+            self.wire.flush()
+            with self.arrived:
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    self.not_json.append(line)
+                    continue
+                if message.get("method") == "session/update":
+                    self.updates.append(message["params"])
+                elif "id" in message:
+                    self.answers[message["id"]] = message
+                self.arrived.notify_all()
+        with self.arrived:
+            self.answers.setdefault("closed", CLOSED)
+            self.arrived.notify_all()
+
+    def send(self, message):
+        line = json.dumps({"jsonrpc": "2.0", **message})
+        self.wire.write(f"> {line}\n")
+        self.wire.flush()
+        self.pipe.stdin.write(line + "\n")
+        self.pipe.stdin.flush()
+
+    def ask(self, method, params):
+        self.ids += 1
+        self.send({"id": self.ids, "method": method, "params": params})
+        return self.ids
+
+    def answer(self, id, seconds=ANSWER):
+        with self.arrived:
+            self.arrived.wait_for(lambda: id in self.answers or "closed" in self.answers, seconds)
+            return self.answers.get(id) or self.answers.get("closed") or {"timeout": True}
+
+    def call(self, method, params, seconds=ANSWER):
+        return self.answer(self.ask(method, params), seconds)
+
+    def session(self, folder, system=None):
+        """Opens a session in `folder`; its id."""
+        self.hello = self.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}}, 10)
+        params = {"cwd": str(folder), "mcpServers": []}
+        if system:
+            params["systemPrompt"] = {"mode": "append", "content": [{"type": "text", "text": system}]}
+        opened = self.call("session/new", params, 10)
+        return opened.get("result", {}).get("sessionId") or f"none: {opened}"
+
+    def prompt(self, session, text):
+        """Sends `text`; the request's id."""
+        return self.ask("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
+
+    def text(self, session):
+        """What the agent wrote in `session`."""
+        return "".join(u["update"]["content"]["text"] for u in self.of(session, "agent_message_chunk"))
+
+    def of(self, session, kind):
+        with self.arrived:
+            return [u for u in self.updates if u["sessionId"] == session and u["update"]["sessionUpdate"] == kind]
+
+    def output(self, session):
+        """What the tools printed in `session`."""
+        return "".join(
+            part["content"]["text"]
+            for u in self.of(session, "tool_call_update")
+            for part in u["update"].get("content") or []
+        )
+
+    def kill(self):
+        self.pipe.kill()
+        self.pipe.wait()
+        with contextlib.suppress(BrokenPipeError):
+            self.pipe.stdin.close()
+        self.reader.join(5)
+        self.wire.close()
+
+
+def run(command):
+    return f"Call the bash tool one time with exactly this command, and no timeout:\n\n{command}\n\nThen reply with the word done."
+
+
+def stop_reason(answer):
+    return answer.get("result", {}).get("stopReason")
+
+
+def start_command(case, client, session, folder, command):
+    """Asks for `command`, which must create `started`; the prompt's id once it runs."""
+    id = client.prompt(session, run(command))
+    case.check("the command runs", until((folder / "started").exists, ANSWER), command)
+    return id
+
+
+def answers(case, name, client=None):
+    """Checks that the daemon answers a message, from a new client unless given one."""
+    client = client or case.client()
+    session = client.session(case.folder(name.replace(" ", "-")))
+    answer = client.answer(client.prompt(session, "Reply with the word pelican."))
+    ok = stop_reason(answer) == "end_turn" and "pelican" in client.text(session).lower()
+    case.check(name, ok, client.text(session) or answer)
+
+
+def talk(case):
+    """Messages, commands, two sessions, a second client, the system prompt, who may open the socket."""
+    os.umask(0o022)
+    case.serve()
+    keelrs = case.socket.parent
+    modes = [oct(stat.S_IMODE(p.stat().st_mode)) for p in (keelrs, case.socket)]
+    case.check("only the user has access to the folder and the socket", modes == ["0o700", "0o600"], modes)
+
+    first = case.client()
+    answers(case, "a message is answered", first)
+    capabilities = first.hello["result"]["agentCapabilities"]
+    case.check("systemPrompt is advertised", "systemPrompt" in capabilities.get("sessionCapabilities", {}), capabilities)
+
+    one, two = case.folder("one"), case.folder("two")
+    sessions = [first.session(one), first.session(two)]
+    ids = [first.prompt(session, run("pwd; touch was-here")) for session in sessions]
+    for session, id, folder in zip(sessions, ids, (one, two)):
+        answer = first.answer(id)
+        calls = first.of(session, "tool_call")
+        updates = first.of(session, "tool_call_update")
+        case.check(f"{folder.name}: the prompt ends", stop_reason(answer) == "end_turn", answer)
+        call = calls[0]["update"] if calls else {}
+        shown = call.get("title") == "pwd; touch was-here" and call.get("kind") == "execute" and "rawInput" in call
+        case.check(f"{folder.name}: the user sees the command", shown, call)
+        same = [u["update"]["toolCallId"] for u in updates] == [c["update"]["toolCallId"] for c in calls]
+        done = all(u["update"]["status"] == "completed" for u in updates)
+        case.check(f"{folder.name}: each call has its result", same and done and updates, updates)
+        case.check(f"{folder.name}: its output is its own folder", str(folder) in first.output(session).splitlines(), first.output(session))
+        case.check(f"{folder.name}: it ran there", (folder / "was-here").exists())
+
+    first.pipe.stdin.close()
+    case.check("the pipe ends when its client closes it", until(lambda: first.pipe.poll() is not None, 5), first.pipe.poll())
+    second = case.client()
+    session = second.session(case.folder("three"), "Your name is Kingfisher. Give it when asked.")
+    answer = second.answer(second.prompt(session, "What is your name?"))
+    case.check("a new client's session gets its system prompt", "kingfisher" in second.text(session).lower(), second.text(session) or answer)
+    case.check("stdout is JSON lines only", not first.not_json + second.not_json, first.not_json + second.not_json)
+
+
+def cancel(case):
+    """A cancel, for a command that stops at SIGTERM and one that ignores it."""
+    case.serve()
+    client = case.client()
+    for name, trap in (("polite", ""), ("stubborn", "trap '' TERM; ")):
+        folder = case.folder(name)
+        session = client.session(folder)
+        id = start_command(case, client, session, folder, f"{trap}touch started; sleep 300; true")
+        shown = running(folder)
+        case.check(f"{name}: ps shows the command", any("sleep 300" in line for line in shown), shown)
+        client.send({"method": "session/cancel", "params": {"sessionId": session}})
+        answer = client.answer(id, 5)
+        case.check(f"{name}: the prompt ends as cancelled", stop_reason(answer) == "cancelled", answer)
+        gone = until(lambda: not running(folder), 3)
+        case.check(f"{name}: the command is gone within 3 s", gone, running(folder))
+        answer = client.answer(client.prompt(session, "Reply with the word pelican."))
+        case.check(f"{name}: the session goes on", stop_reason(answer) == "end_turn", answer)
+
+
+def stop(case):
+    """Each signal that stops the daemon, with a command that ignores SIGTERM and a background one."""
+    for sent in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        daemon, client = case.serve(), case.client()
+        folder = case.folder(sent.name)
+        session = client.session(folder)
+        start_command(case, client, session, folder, "trap '' TERM; sleep 301 & touch started; sleep 300; true")
+        shown = running(folder)
+        both = all(any(line.endswith(sleep) for line in shown) for sleep in ("sleep 300", "sleep 301"))
+        case.check(f"{sent.name}: ps shows both", both, shown)
+        daemon.send_signal(sent)
+        case.check(f"{sent.name}: the daemon ends with 0", until(lambda: daemon.poll() is not None, 10) and daemon.poll() == 0, daemon.poll())
+        left = running(folder)
+        case.check(f"{sent.name}: no process is left", not left, left)
+        case.check(f"{sent.name}: the pipe ends", until(lambda: client.pipe.poll() is not None, 5))
+
+
+def failure(case):
+    """A wrong key, no key, and what a client gets wrong."""
+    for name, key in (("wrong key", "sk-ant-wrong"), ("no key", None)):
+        daemon = case.serve(ANTHROPIC_API_KEY=key)
+        client = case.client()
+        session = client.session(case.folder(name.replace(" ", "-")))
+        for turn in ("first", "second"):
+            message = client.answer(client.prompt(session, "Hello")).get("error", {}).get("message", "")
+            reason = "ANTHROPIC_API_KEY" in message if key is None else "401" in message or "authentication" in message.lower()
+            case.check(f"{name}: the {turn} message gets the reason", reason, message)
+        other = case.client()
+        opened = other.session(case.folder(name.replace(" ", "-") + "-other"))
+        case.check(f"{name}: the daemon still answers", not opened.startswith("none"), opened)
+        if key is None:
+            for bad in ({"cwd": "relative"}, {"cwd": str(case.root / "missing")}):
+                answer = other.call("session/new", {**bad, "mcpServers": []}, 10)
+                case.check(f"a session in {bad['cwd'].rsplit('/', 1)[-1]} is refused", answer.get("error", {}).get("message"), answer)
+            answer = other.call("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "Hello"}]}, 10)
+            case.check("another client's session is refused", "error" in answer, answer)
+        daemon.terminate()
+        daemon.wait(10)
+
+
+def start(case):
+    """A pipe with no daemon, a second daemon, and one after a killed daemon."""
+    lonely = case.client()
+    case.check("without a daemon the pipe fails", until(lambda: lonely.pipe.poll(), 5), lonely.pipe.poll())
+    case.check("and says why", "keelrsd serve" in lonely.errors.read_text(), lonely.errors.read_text())
+    first, second = case.serve(), case.serve()
+    case.check("a second daemon is refused", second.poll() not in (None, 0), second.poll())
+    case.check("with the reason", "already" in second.log.read_text(), second.log.read_text())
+    answers(case, "the first still answers")
+    first.kill()
+    first.wait()
+    case.check("the killed daemon left its socket", case.socket.exists())
+    third = case.serve()
+    case.check("the next daemon starts", third.poll() is None, third.log.read_text())
+    answers(case, "and answers")
+
+
+def detach(case):
+    """A client that closes its pipe while a command runs, and one that is killed."""
+    daemon = case.serve()
+    folders = {name: case.folder(name) for name in ("closed", "killed")}
+    for name, folder in folders.items():
+        client = case.client()
+        session = client.session(folder)
+        start_command(case, client, session, folder, "touch started; sleep 6; touch finished")
+        if name == "closed":
+            client.pipe.stdin.close()
+            client.pipe.wait(5)
+        else:
+            client.kill()
+        case.check(f"{name}: the pipe is gone while the command runs", not (folder / "finished").exists())
+    for name, folder in folders.items():
+        answers(case, f"{name}: the daemon answers")
+        case.check(f"{name}: the command finishes", until((folder / "finished").exists, 10))
+    case.check("the daemon runs", daemon.poll() is None)
+
+
+def cleanup(case):
+    """What the end of a case kills, next to an unrelated job that runs the same command."""
+    ended = Case("ended")
+    command = ["sleep", "300"]
+    leftover = subprocess.Popen(command, cwd=ended.folder("session"), start_new_session=True)
+    job = subprocess.Popen(command)
+    try:
+        ended.close()
+        case.check("a command left behind is killed", until(lambda: leftover.poll() is not None, 5), leftover.poll())
+        case.check("an unrelated job goes on", not until(lambda: job.poll() is not None, 0.5), job.poll())
+    finally:
+        for process in (leftover, job):
+            process.kill()
+            process.wait()
+
+
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, start, detach, cleanup)}
+
+
+def main(names):
+    cases = []
+
+    def judge(name):
+        case = Case(name)
+        cases.append(case)
+        try:
+            CASES[name](case)
+        except Exception:
+            case.check("the case ends", False, traceback.format_exc()[-300:])
+        finally:
+            case.close()
+        print("\n".join(map(json.dumps, case.checks)), flush=True)
+
+    def out_of_time(*_):
+        """At verify.sh's alarm: no daemon or command of a case stays behind."""
+        for case in cases:
+            with contextlib.suppress(Exception):  # its own thread may be closing it
+                case.close()
+        os._exit(128 + signal.SIGALRM)
+
+    signal.signal(signal.SIGALRM, out_of_time)
+    with ThreadPoolExecutor(len(names)) as pool:
+        list(pool.map(judge, names))
+
+
+if len(sys.argv) > 3 and sys.argv[3] not in CASES:
+    sys.exit(f"no case {sys.argv[3]}: {', '.join(CASES)}")
+main(sys.argv[3:4] or list(CASES))

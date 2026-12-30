@@ -1,0 +1,248 @@
+//! A client's whole connection, on a scripted model: what reaches the client
+//! for each keelrs event, and how each prompt ends.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use assert_fs::TempDir;
+use assert_fs::prelude::*;
+use keelrs::testing::ScriptedModel;
+use keelrs::{DispatchId, Runtime};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream};
+
+use super::{Daemon, follow};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A client that writes and reads the JSON lines itself.
+struct Client {
+    daemon: BufReader<DuplexStream>,
+    /// Every `session/update` so far.
+    updates: Vec<Value>,
+}
+
+impl Client {
+    async fn of(daemon: &Arc<Daemon>) -> Self {
+        let (ours, theirs) = tokio::io::duplex(64 * 1024);
+        tokio::spawn(Arc::clone(daemon).talk(theirs));
+        let mut client = Self {
+            daemon: BufReader::new(ours),
+            updates: Vec::new(),
+        };
+        client
+            .call("initialize", json!({"protocolVersion": 1}))
+            .await;
+        client
+    }
+
+    async fn send(&mut self, message: Value) {
+        let line = format!("{message}\n");
+        self.daemon.write_all(line.as_bytes()).await.unwrap();
+    }
+
+    async fn next(&mut self) -> Value {
+        let mut line = String::new();
+        tokio::time::timeout(TIMEOUT, self.daemon.read_line(&mut line))
+            .await
+            .expect("the daemon sends a line")
+            .unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// The answer to request `id`; keeps the updates that come before it.
+    async fn answer(&mut self, id: u32) -> Value {
+        loop {
+            let message = self.next().await;
+            if message["method"] == "session/update" {
+                self.updates.push(message["params"]["update"].clone());
+            } else {
+                assert_eq!(message["id"], id);
+                return message;
+            }
+        }
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Value {
+        self.send(json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+            .await;
+        self.answer(1).await
+    }
+
+    /// Opens a session in `folder`; its id.
+    async fn open(&mut self, folder: &TempDir) -> String {
+        let opened = self
+            .call(
+                "session/new",
+                json!({"cwd": folder.path(), "mcpServers": []}),
+            )
+            .await;
+        opened["result"]["sessionId"].as_str().unwrap().to_owned()
+    }
+
+    async fn prompt(&mut self, session: &str) -> Value {
+        self.call("session/prompt", message(session)).await
+    }
+}
+
+fn message(session: &str) -> Value {
+    json!({"sessionId": session, "prompt": [{"type": "text", "text": "Go."}]})
+}
+
+/// The request 2: a prompt in `session`.
+fn prompt(session: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": message(session)})
+}
+
+fn cancel(session: &str) -> Value {
+    json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}})
+}
+
+/// A daemon on `model`, a client of it, and a session in an empty folder.
+async fn start(model: &ScriptedModel) -> (Arc<Daemon>, Client, TempDir, String) {
+    let folder = TempDir::new().unwrap();
+    let daemon = Arc::new(Daemon::start(Runtime::builder().model(model.clone())).unwrap());
+    let mut client = Client::of(&daemon).await;
+    let session = client.open(&folder).await;
+    (daemon, client, folder, session)
+}
+
+#[tokio::test]
+async fn text_tool_calls_and_results_reach_the_client_in_order() {
+    let model = ScriptedModel::new()
+        .calls([
+            ("c1", "bash", json!({"command": "cat note"})),
+            ("c2", "read", json!({"path": "missing"})),
+        ])
+        .reply("All done.");
+    let (_daemon, mut client, folder, session) = start(&model).await;
+    folder.child("note").write_str("hi\n").unwrap();
+
+    let answer = client.prompt(&session).await;
+
+    assert_eq!(answer["result"]["stopReason"], "end_turn");
+    let updates = &client.updates;
+    assert_eq!(
+        updates[..2],
+        [
+            json!({
+                "sessionUpdate": "tool_call", "toolCallId": "c1", "title": "cat note",
+                "kind": "execute", "status": "in_progress", "rawInput": {"command": "cat note"},
+            }),
+            json!({
+                "sessionUpdate": "tool_call", "toolCallId": "c2", "title": "read",
+                "kind": "read", "status": "in_progress", "rawInput": {"path": "missing"},
+            }),
+        ]
+    );
+    // The two calls run at the same time, so their results come in any order.
+    let result = |id: &str| {
+        updates[2..4]
+            .iter()
+            .find(|u| u["sessionUpdate"] == "tool_call_update" && u["toolCallId"] == id)
+            .unwrap()
+    };
+    assert_eq!(result("c1")["status"], "completed");
+    assert_eq!(
+        result("c1")["content"][0]["content"]["text"],
+        "hi\n[exit code 0]"
+    );
+    assert_eq!(result("c2")["status"], "failed");
+    assert_eq!(
+        updates[4..],
+        [json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "All done."},
+        })]
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_ends_the_prompt_as_cancelled_and_its_call_as_failed() {
+    let model = ScriptedModel::new()
+        .calls([("c1", "bash", json!({"command": "sleep 30"}))])
+        .reply("After the cancel.");
+    let (_daemon, mut client, _folder, session) = start(&model).await;
+    client.send(prompt(&session)).await;
+    let call = client.next().await;
+    assert_eq!(call["params"]["update"]["sessionUpdate"], "tool_call");
+
+    client.send(cancel(&session)).await;
+
+    let answer = client.answer(2).await;
+    assert_eq!(answer["result"]["stopReason"], "cancelled");
+    assert_eq!(client.updates[0]["toolCallId"], "c1");
+    assert_eq!(client.updates[0]["status"], "failed");
+    let answer = client.prompt(&session).await;
+    assert_eq!(answer["result"]["stopReason"], "end_turn");
+}
+
+#[tokio::test]
+async fn a_cancel_sent_right_after_its_prompt_is_not_lost() {
+    let model = ScriptedModel::new().hang();
+    let (_daemon, mut client, _folder, session) = start(&model).await;
+    let both = format!("{}\n{}\n", prompt(&session), cancel(&session));
+    client.daemon.write_all(both.as_bytes()).await.unwrap();
+
+    assert_eq!(client.answer(2).await["result"]["stopReason"], "cancelled");
+}
+
+#[tokio::test]
+async fn a_failed_message_is_an_error_with_its_reason() {
+    // A turn past the end of the script fails.
+    let (_daemon, mut client, _folder, session) = start(&ScriptedModel::new()).await;
+    let error = &client.prompt(&session).await["error"];
+    assert_eq!(error["code"], -32603);
+    let reason = error["message"].as_str().unwrap();
+    assert!(reason.contains("no turn left"), "{reason}");
+}
+
+#[tokio::test]
+async fn events_that_end_before_the_message_settles_are_an_error() {
+    let dispatch = json!("01a2c8e8-4195-71a2-8aab-8f21a87c9b21");
+    let dispatch: DispatchId = serde_json::from_value(dispatch).unwrap();
+    let ended = follow(futures::stream::empty(), dispatch, |_| Ok(())).await;
+    assert!(ended.unwrap_err().message.contains("send it again"));
+}
+
+#[tokio::test]
+async fn the_system_prompt_is_the_instructions_and_an_unknown_mode_is_refused() {
+    let model = ScriptedModel::new().reply("Hello.");
+    let (_daemon, mut client, folder, _) = start(&model).await;
+    let mut new = json!({
+        "cwd": folder.path(),
+        "mcpServers": [],
+        "systemPrompt": {"mode": "append", "content": [
+            {"type": "text", "text": "Be brief."}, {"type": "text", "text": "Be kind."},
+        ]},
+    });
+    let opened = client.call("session/new", new.clone()).await;
+    let session = opened["result"]["sessionId"].as_str().unwrap();
+    client.prompt(session).await;
+    assert_eq!(
+        model.requests()[0].instructions.as_deref(),
+        Some("Be brief.\nBe kind.")
+    );
+
+    new["systemPrompt"]["mode"] = "override".into();
+    let refused = client.call("session/new", new).await;
+    assert_eq!(refused["error"]["code"], -32602);
+}
+
+#[tokio::test]
+async fn a_linked_file_reaches_the_model_and_an_image_is_refused() {
+    let model = ScriptedModel::new().reply("Read.");
+    let (_daemon, mut client, _folder, session) = start(&model).await;
+    let link = json!({"type": "resource_link", "name": "a.rs", "uri": "file:///a.rs"});
+    let image = json!({"type": "image", "data": "", "mimeType": "image/png"});
+    let text = json!({"type": "text", "text": "See"});
+
+    let prompt = json!({"sessionId": session, "prompt": [text, image]});
+    let refused = client.call("session/prompt", prompt).await;
+    assert_eq!(refused["error"]["code"], -32602);
+
+    let prompt = json!({"sessionId": session, "prompt": [text, link]});
+    client.call("session/prompt", prompt).await;
+    assert_eq!(model.requests().len(), 1);
+    assert_eq!(model.requests()[0].messages, ["See\n[a.rs](file:///a.rs)"]);
+}
