@@ -9,7 +9,9 @@ usage: verify-crew.py <keelrsd> <evidence folder>
 
 It needs what the user of a crew has: Emacs with agent-workspace, agent-shell and
 their packages (one folder each in EMACS_PACKAGES, by default Doom's), `bd`, and a
-Claude Code that is logged in. The crew runs in an Emacs of its own, with its own
+Claude Code that is logged in. agent-workspace does not read `effort:` in a role
+itself, so it also needs a `crew.el` that does: CREW_EL, by default the one of the
+crew's project that runs this script. The crew runs in an Emacs of its own, with its own
 TMPDIR (so its own server) and a throwaway repository, on the lines of
 keelrsd/README.md. The evidence folder gets the issue at each change, the text of
 each agent's session, and the logs. Prints each check as a line of JSON.
@@ -43,7 +45,16 @@ def packages():
     return found[-1]
 
 
+def crew_el():
+    project = os.environ.get("AGENT_WORKSPACE_PROJECT")
+    given = os.environ.get("CREW_EL") or (project and f"{project}/.agent-workspace/crew.el")
+    if not given or not Path(given).is_file():
+        sys.exit("no crew.el: set CREW_EL to a file that makes agent-workspace read `effort:` in a role")
+    return Path(given).read_text()
+
+
 PACKAGES = packages()
+CREW_EL = crew_el()
 COMMAND = PACKAGES / "agent-workspace/bin/agent-workspace"
 # Not in TMPDIR: a socket's path has at most 103 bytes on macOS.
 ROOT = Path(tempfile.mkdtemp(prefix="crew-", dir="/tmp")).resolve()
@@ -130,7 +141,9 @@ def prepare():
     pipe.chmod(0o755)
     (REPO / "add.sh").write_text(BUG)
     kind = lines_of("yaml", "kind:").strip() + "\n"
-    role("investigator", kind)
+    role("investigator", f"{kind}effort: high\n")
+    # Beside the roles: it applies only to a project that has it.
+    (REPO / ".agent-workspace/crew.el").write_text(CREW_EL)
     role("investigator", f"{kind}model: {MODEL}\n", name="sleuth")
     role("builder", "model: haiku\n")
     run("git", "init", "-q", "-b", "main")
@@ -149,6 +162,7 @@ def prepare():
 {lines_of("elisp", "agent-workspace-kinds")}
 (agent-workspace-mode 1)
 (require 'agent-workspace-parts)
+(load "{REPO}/.agent-workspace/crew.el")
 ''')
 
 
@@ -157,10 +171,10 @@ def main():
     key = os.environ["ANTHROPIC_API_KEY"]
     daemon, log = start("serve", [KEELRSD, "serve"], HOME=str(ROOT / "home"), ANTHROPIC_API_KEY=key)
     until(lambda: "listening" in log.read_text(), 10)
-    _, log = start("emacs", ["emacs", "-Q", "--fg-daemon=server", "-l", str(ROOT / "init.el")])
+    _, emacs_log = start("emacs", ["emacs", "-Q", "--fg-daemon=server", "-l", str(ROOT / "init.el")])
     # The log says that Emacs starts before its server listens.
     if not until((ROOT / f"tmp/emacs{os.getuid()}/server").exists, 30):
-        raise RuntimeError(f"Emacs did not start: {log.read_text()[-300:]}")
+        raise RuntimeError(f"Emacs did not start: {emacs_log.read_text()[-300:]}")
 
     # Two keelrs agents, and the builder; none has work yet.
     crew("new", "--role", "investigator", "--name", "iris")
@@ -171,6 +185,14 @@ def main():
     now = agents()
     (OUT / "status.json").write_text(json.dumps(now, indent=1))
     check("1 the investigator starts with no error", now["iris"]["state"] == "desk", now["iris"])
+
+    level = lisp(f'''(with-current-buffer (agent-workspace-agent-buffer (agent-workspace-agent "iris" "{REPO}/"))
+      (agent-shell-config-option-value :category "thought_level"))''')
+    check("7 iris's session is at the effort of her role", level == '"high"', level)
+    iris = session("iris")
+    warned = [line for line in (iris + emacs_log.read_text()).splitlines() if re.search(r"effort|thought_level|config option", line)]
+    warned = [line for line in warned if re.search(r"warning|unknown|ignored|skipped|failed|not offer", line, re.I)]
+    check("7 and Emacs shows no warning about it", "thought_level: requesting high" in iris and not warned, warned or iris[:400])
 
     id = json.loads(run(
         "bd", "create", "--json", "--title", "add.sh 2 3 prints -1", "--type", "bug", "--labels", "investigation",

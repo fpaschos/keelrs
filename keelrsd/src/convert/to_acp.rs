@@ -2,13 +2,26 @@
 
 use agent_client_protocol::Error;
 use agent_client_protocol::v1::schema::{
-    ContentChunk, SessionUpdate, StopReason, ToolCall, ToolCallStatus, ToolCallUpdate,
-    ToolCallUpdateFields, ToolKind,
+    ContentChunk, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
+    SessionUpdate, StopReason, ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    ToolKind,
 };
+use keelrs::Thinking;
 use keelrs::event::{AssistantPart, Event, ResultPart, Settled, ToolCallPart, ToolResult};
 use serde_json::Value;
 
-use super::failed;
+use super::{EFFORT, failed};
+
+/// Every thinking level, lowest first.
+const LEVELS: [Thinking; 7] = [
+    Thinking::Off,
+    Thinking::Minimal,
+    Thinking::Low,
+    Thinking::Medium,
+    Thinking::High,
+    Thinking::XHigh,
+    Thinking::Max,
+];
 
 /// What `event` shows the client, in order.
 pub(crate) fn event_to_acp(event: &Event) -> Vec<SessionUpdate> {
@@ -49,6 +62,23 @@ pub(crate) fn settled_to_acp(settled: &Settled) -> Result<StopReason, Error> {
         Settled::Aborted => Ok(StopReason::Cancelled),
         Settled::Failed { reason } => Err(failed(reason)),
     }
+}
+
+/// The session option that offers every level and shows `thinking`.
+pub(crate) fn thinking_to_acp(thinking: Thinking) -> SessionConfigOption {
+    let levels: Vec<_> = LEVELS
+        .into_iter()
+        .map(|level| SessionConfigSelectOption::new(level_name(level), level_name(level)))
+        .collect();
+    SessionConfigOption::select(EFFORT, "Effort", level_name(thinking), levels)
+        .category(SessionConfigOptionCategory::ThoughtLevel)
+}
+
+fn level_name(level: Thinking) -> String {
+    let Ok(Value::String(name)) = serde_json::to_value(level) else {
+        unreachable!("a level serializes as a string");
+    };
+    name
 }
 
 fn tool_call_to_acp(call: &ToolCallPart) -> ToolCall {

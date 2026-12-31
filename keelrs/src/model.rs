@@ -3,6 +3,8 @@
 //! Plain data: the `provider/model` id and an optional thinking level. keelrs
 //! connects it through Rig inside a private module, so no Rig type appears here.
 
+use serde::{Deserialize, Serialize};
+
 /// A model to call, as `provider/model` (e.g. `anthropic/claude-sonnet-5-5`).
 ///
 /// The id passes unchanged to Rig's built-in catalog; its key comes from the
@@ -53,7 +55,8 @@ impl From<String> for Model {
 ///
 /// There is no token-budget level: Anthropic turns thinking off for a manual
 /// budget after a tool turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Thinking {
     /// No reasoning; the lowest level on a model that cannot turn it off.
     Off,
@@ -66,6 +69,7 @@ pub enum Thinking {
     /// High effort.
     High,
     /// Extra-high effort.
+    #[serde(rename = "xhigh")]
     XHigh,
     /// The most reasoning the model offers.
     Max,

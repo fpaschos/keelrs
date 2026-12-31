@@ -57,13 +57,14 @@ What is different for an agent of a crew:
 - **Variables**: the session's commands get `BEADS_ACTOR`, `BEADS_DIR`, `AGENT_WORKSPACE_AGENT` and `AGENT_WORKSPACE_PROJECT` from the crew, and nothing else from the pipe's environment.
 - **Tools**: the role's `tools` and `deny` have no effect yet. The agent has every built-in tool.
 - **Model**: a `model:` in the role is a keelrs id, such as `anthropic/claude-sonnet-5-5`.
+- **Effort**: an `effort:` in the role, next to `model:`, is the agent's [thinking level](#what-it-does), such as `effort: high`. agent-workspace does not read this line itself: it warns `unknown key effort`, and the level stays `low`. Your own configuration must give it to agent-shell, as `thought_level` in the `:default-config-options` of the agent's config.
 - **The end**: a closed pipe cancels the running message, and stops its command. The crew ends an agent so, and gives its issue to another.
 
 ## What it does
 
-- **Methods**: `initialize`, `session/new` (it reads `cwd` and `systemPrompt`), `session/prompt`, `session/cancel`, and `session/set_model` before the first message.
+- **Methods**: `initialize`, `session/new` (it reads `cwd` and `systemPrompt`), `session/prompt`, `session/cancel`, and, before the first message, `session/set_model` and `session/set_config_option`.
 - **Messages**: text and resource links. An image, a sound or an embedded file is refused.
-- **Thinking**: the client shows what the model thinks, before its answer. Every session runs at the level `low`, where Claude thinks only when a question is hard. A model that does not accept the level gets the nearest one, or none (Claude Haiku 4.5), and the daemon's log has a warning for each message. Text comes from Anthropic's models with adaptive thinking, such as Claude Sonnet 5.5: others may show none.
+- **Thinking**: the client shows what the model thinks, before its answer. A session starts at the level `low`, where Claude thinks only when a question is hard. The session option `effort` sets another one before the first message: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. A new model does not change it. Every model is offered all seven. A model that does not accept the level gets the nearest one, or none (Claude Haiku 4.5), and the daemon's log has a warning for each message; the option still shows the level you asked for. Text comes from Anthropic's models with adaptive thinking, such as Claude Sonnet 5.5: others may show none.
 - **A failed message** (a wrong key, for example) is an error with the reason. Nothing is retried: send the message again.
 - **A closed pipe** does not cancel: the running message goes on to its end. In a [crew](#in-a-crew) it cancels.
 - **Ctrl-C, SIGTERM or a closed terminal** stops the daemon, and every command that a session runs.

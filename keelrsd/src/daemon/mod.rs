@@ -9,7 +9,8 @@ use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, CancelNotification, Implementation, InitializeRequest, InitializeResponse,
     NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse, SessionCapabilities,
-    SessionId, SessionNotification, SessionSystemPromptCapabilities, SessionUpdate, StopReason,
+    SessionId, SessionNotification, SessionSystemPromptCapabilities, SessionUpdate,
+    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason,
 };
 use agent_client_protocol::{
     Agent as AcpAgent, ByteStreams, Client, Error, on_receive_notification, on_receive_request,
@@ -29,7 +30,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt 
 
 use crate::convert::{
     SetModelRequest, SetModelResponse, event_to_acp, failed, instructions_from_acp, refused,
-    settled_to_acp, text_from_acp,
+    settled_to_acp, text_from_acp, thinking_from_acp, thinking_to_acp,
 };
 use crate::crew::Crew;
 
@@ -39,10 +40,14 @@ mod tests;
 /// The model of a session whose client sets none.
 const MODEL: &str = "anthropic/claude-sonnet-5-5";
 
+/// The thinking level of a session whose client sets none.
+const THINKING: Thinking = Thinking::Low;
+
 /// What makes the generic agent a session's own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Role {
     model: String,
+    thinking: Thinking,
     instructions: String,
 }
 
@@ -74,7 +79,7 @@ impl Daemon {
         let agent = Agent::new("generic", {
             let folders = Arc::clone(&folders);
             move |cx: &mut AgentContext<Role>| {
-                cx.use_model(Model::new(&cx.data().model).thinking(Thinking::Low));
+                cx.use_model(Model::new(&cx.data().model).thinking(cx.data().thinking));
                 // `open` puts it there before the instance exists.
                 let folder = folders.lock()[cx.id()].clone();
                 cx.use_sandbox(&folder);
@@ -108,7 +113,8 @@ impl Daemon {
         let stops = crew.has_agent();
         // The sessions this client opened: no other client reaches them.
         let opened: Arc<Sessions> = Arc::default();
-        let (modelled, prompted) = (Arc::clone(&opened), Arc::clone(&opened));
+        let (modelled, levelled) = (Arc::clone(&opened), Arc::clone(&opened));
+        let prompted = Arc::clone(&opened);
         let (cancelled, left) = (Arc::clone(&opened), Arc::clone(&opened));
         let daemon = Arc::clone(&self);
         let ended = AcpAgent
@@ -122,23 +128,31 @@ impl Daemon {
                 async move |new: NewSessionRequest, responder, _| {
                     let (id, role) = daemon.open(new, &crew).await?;
                     let session = SessionId::new(id.as_str());
+                    let options = vec![thinking_to_acp(role.thinking)];
                     opened
                         .lock()
                         .insert(session.clone(), Session::New(id, role));
-                    responder.respond(NewSessionResponse::new(session))
+                    responder.respond(NewSessionResponse::new(session).config_options(options))
                 },
                 on_receive_request!(),
             )
             .on_receive_request(
                 async move |set: SetModelRequest, responder, _| {
-                    match modelled.lock().get_mut(&set.session_id) {
-                        Some(Session::New(_, role)) => role.model = set.model_id,
-                        Some(Session::Started(_)) => {
-                            return Err(refused("the model is fixed at the first message"));
-                        }
-                        None => return Err(unknown(&set.session_id)),
-                    }
+                    change_role(&modelled, &set.session_id, "the model", |role| {
+                        role.model = set.model_id;
+                    })?;
                     responder.respond(SetModelResponse {})
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |set: SetSessionConfigOptionRequest, responder, _| {
+                    let thinking = thinking_from_acp(&set)?;
+                    change_role(&levelled, &set.session_id, "the thinking level", |role| {
+                        role.thinking = thinking;
+                    })?;
+                    let options = vec![thinking_to_acp(thinking)];
+                    responder.respond(SetSessionConfigOptionResponse::new(options))
                 },
                 on_receive_request!(),
             )
@@ -209,6 +223,7 @@ impl Daemon {
         self.folders.lock().insert(id.clone(), folder);
         let role = Role {
             model: MODEL.to_owned(),
+            thinking: THINKING,
             instructions,
         };
         Ok((id, role))
@@ -228,6 +243,24 @@ impl Daemon {
             .map_err(failed)?;
         *session = Session::Started(instance.clone());
         Ok(instance)
+    }
+}
+
+/// Makes `change`, of `what`, to the role of the conversation `id` of `opened`,
+/// unless its first message has fixed the role.
+fn change_role(
+    opened: &Sessions,
+    id: &SessionId,
+    what: &str,
+    change: impl FnOnce(&mut Role),
+) -> Result<(), Error> {
+    match opened.lock().get_mut(id) {
+        Some(Session::New(_, role)) => {
+            change(role);
+            Ok(())
+        }
+        Some(Session::Started(_)) => Err(refused(format!("{what} is fixed at the first message"))),
+        None => Err(unknown(id)),
     }
 }
 

@@ -83,6 +83,13 @@ impl Client {
         self.call("session/set_model", set).await
     }
 
+    /// Sets the option `option` of `session`; `value` is the request's own part.
+    async fn set_option(&mut self, session: &str, option: &str, mut value: Value) -> Value {
+        value["sessionId"] = session.into();
+        value["configId"] = option.into();
+        self.call("session/set_config_option", value).await
+    }
+
     /// Opens a session in `folder`; its id.
     async fn open(&mut self, folder: &TempDir) -> String {
         let opened = self
@@ -301,6 +308,55 @@ async fn a_model_set_before_the_first_message_is_used_and_refused_after_it() {
 
     let used: Vec<_> = model.requests().into_iter().map(|r| r.model).collect();
     assert_eq!(used, ["anthropic/claude-haiku-4-5"; 2]);
+}
+
+#[tokio::test]
+async fn every_level_that_a_session_offers_can_be_set() {
+    let (_daemon, mut client, folder, _) = start(&ScriptedModel::new()).await;
+    let new = json!({"cwd": folder.path(), "mcpServers": []});
+    let opened = client.call("session/new", new).await["result"].clone();
+    let session = opened["sessionId"].as_str().unwrap();
+    let mut expected = opened["configOptions"].clone();
+    assert_eq!(expected[0]["category"], "thought_level");
+    assert_eq!(expected[0]["currentValue"], "low");
+    let levels = expected[0]["options"].as_array().unwrap().clone();
+    let names: Vec<_> = levels.iter().map(|level| level["value"].clone()).collect();
+    assert_eq!(
+        names,
+        ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    );
+
+    for name in names {
+        let set = client
+            .set_option(session, "effort", json!({"value": name}))
+            .await;
+        expected[0]["currentValue"] = name;
+        assert_eq!(set["result"]["configOptions"], expected);
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_option_or_level_and_one_after_the_first_message_are_refused() {
+    let model = ScriptedModel::new().reply("One.").reply("Two.");
+    let (_daemon, mut client, _folder, session) = start(&model).await;
+    for (option, value) in [
+        ("effort", json!({"value": "huge"})),
+        ("effort", json!({"type": "boolean", "value": true})),
+        ("model", json!({"value": "low"})),
+    ] {
+        let refused = client.set_option(&session, option, value).await;
+        assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    }
+    client.prompt(&session).await;
+
+    let late = client
+        .set_option(&session, "effort", json!({"value": "high"}))
+        .await;
+
+    let reason = late["error"]["message"].as_str().unwrap();
+    assert!(reason.contains("first message"), "{reason}");
+    let answer = client.prompt(&session).await;
+    assert_eq!(answer["result"]["stopReason"], "end_turn");
 }
 
 #[tokio::test]

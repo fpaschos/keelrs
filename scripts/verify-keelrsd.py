@@ -251,6 +251,10 @@ def stop_reason(answer):
     return answer.get("result", {}).get("stopReason")
 
 
+def warnings(daemon):
+    return [line for line in daemon.log.read_text().splitlines() if "WARN" in line]
+
+
 def start_command(case, client, session, folder, command):
     """Asks for `command`, which must create `started`; the prompt's id once it runs."""
     id = client.prompt(session, run(command))
@@ -415,9 +419,6 @@ def thinking(case):
     """What the user sees of the model's thinking, and the level that a model gets."""
     haiku = "anthropic/claude-haiku-4-5"
 
-    def warnings(daemon):
-        return [line for line in daemon.log.read_text().splitlines() if "WARN" in line]
-
     daemon, client = case.serve(), case.client()
     session = client.session(case.folder("shown"))
     # At `low`, the model thinks only when a question is this hard.
@@ -470,6 +471,70 @@ def thinking(case):
         client.call("session/set_model", {"sessionId": session, "modelId": haiku}, 10)
         client.answer(client.prompt(session, "Hello"), 30)
         case.check("a model with no level is sent none", provider.requests == 1 and not asked_for(), asked_for())
+    finally:
+        provider.close()
+
+
+def effort(case):
+    """The level that a client chooses: what it is offered, when it is taken, and what the model gets."""
+    names = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    provider = Provider(case)
+    provider.script(*[(200, None)] * 5)
+    try:
+        daemon = case.serve(ANTHROPIC_BASE_URL=provider.url, ANTHROPIC_API_KEY="mock")
+        client = case.client()
+
+        def opened(name):
+            session = client.session(case.folder(name))
+            return session, client.answer(client.ids).get("result", {})
+
+        def set_to(session, value, option="effort"):
+            return client.call("session/set_config_option", {"sessionId": session, "configId": option, "value": value}, 10)
+
+        def shown(result):
+            """The level that `result` shows, when it has the whole option."""
+            options = result.get("configOptions") or [{}]
+            offered = [option["value"] for option in options[0].get("options", [])]
+            whole = len(options) == 1 and options[0].get("id") == "effort" and options[0].get("category") == "thought_level"
+            return options[0]["currentValue"] if whole and offered == names else None
+
+        def sent(session):
+            """The level that the model is asked for, for a message that is answered."""
+            answer = client.answer(client.prompt(session, "Hello"), 30)
+            level = (provider.body or {}).get("output_config", {}).get("effort")
+            return level if stop_reason(answer) == "end_turn" else answer
+
+        session, result = opened("chosen")
+        case.check("a new session offers the seven levels, at low", shown(result) == "low", result)
+        answer = set_to(session, "high")
+        case.check("high is taken before the first message", shown(answer.get("result", {})) == "high", answer)
+        for value, option in (("huge", "effort"), ("HIGH", "effort"), ("low", "colour")):
+            answer = set_to(session, value, option)
+            wrong = value if option == "effort" else option
+            case.check(f"{option} {value} is refused by name", wrong in answer.get("error", {}).get("message", ""), answer)
+        client.call("session/set_model", {"sessionId": session, "modelId": "anthropic/claude-opus-4-6"}, 10)
+        level = sent(session)
+        used = level == "high" and provider.body["model"] == "claude-opus-4-6"
+        case.check("the model gets high, also after refusals and a new model", used, level)
+        answer = set_to(session, "low")
+        case.check("after the first message it is refused", "first message" in answer.get("error", {}).get("message", ""), answer)
+        level = sent(session)
+        case.check("and the next message is answered, at high", level == "high", level)
+
+        other, result = opened("other")
+        case.check("another session is at low", shown(result) == "low" and sent(other) == "low", result)
+        warned = warnings(daemon)
+        case.check("no warning so far", not warned, warned)
+
+        session, _ = opened("adjusted")
+        client.call("session/set_model", {"sessionId": session, "modelId": "anthropic/claude-opus-4-5"}, 10)
+        answer = set_to(session, "max")
+        case.check("max is shown as asked", shown(answer.get("result", {})) == "max", answer)
+        level = sent(session)
+        case.check("Claude Opus 4.5 answers at high", level == "high", level)
+        warned = warnings(daemon)
+        named = len(warned) == 1 and "max" in warned[0] and "high" in warned[0]
+        case.check("one warning names max and high", named, warned)
     finally:
         provider.close()
 
@@ -575,7 +640,7 @@ def cleanup(case):
             process.wait()
 
 
-CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, start, detach, crew, cleanup)}
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, effort, start, detach, crew, cleanup)}
 
 
 def main(names):

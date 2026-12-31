@@ -9,8 +9,11 @@ use serde::{Deserialize, Serialize};
 mod from_acp;
 mod to_acp;
 
-pub(crate) use from_acp::{instructions_from_acp, text_from_acp};
-pub(crate) use to_acp::{event_to_acp, settled_to_acp};
+pub(crate) use from_acp::{instructions_from_acp, text_from_acp, thinking_from_acp};
+pub(crate) use to_acp::{event_to_acp, settled_to_acp, thinking_to_acp};
+
+/// The id of the session option for the thinking level.
+const EFFORT: &str = "effort";
 
 /// `session/set_model`: not in the ACP schema, but clients such as agent-shell
 /// send it to an agent that lists no models.
