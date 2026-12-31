@@ -9,7 +9,7 @@ The eight sandboxed tools every turn gets (`keelrs/src/builtin/`), narrowed with
 | `read` | a text file's lines, paged | files over 16 MB refused; 2000 lines or 50 KB a call, then the offset to read on; long lines cut with a note |
 | `write` | a file's whole content, creating its folders | — |
 | `edit` | exact replacements in one file, in order, all or none | the file as last read, written only if it still holds that text |
-| `bash` | a command line in the work dir | last 2000 lines or 50 KB; stopped at 10 MB printed; no timeout unless given |
+| `bash` | a command line in the work dir | last 2000 lines or 50 KB; stopped at 10 MB printed; stopped after 10 minutes, or after `timeout` seconds when the model gives it, also when that is longer |
 | `grep` | lines matching a regex, ignore rules applied | 100 matches, 500 characters a line, 100 KB in all; files over 16 MB or not UTF-8 are skipped, and a note names them |
 | `glob` | files matching a path glob from the searched directory | 1000 paths or 50 KB |
 | `delete` | one file, never a directory | — |

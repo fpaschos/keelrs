@@ -1,5 +1,7 @@
 //! `bash`: command lines, their output and how they end.
 
+use std::time::Duration;
+
 use super::*;
 
 #[tokio::test]
@@ -98,11 +100,64 @@ async fn bash_past_its_timeout_is_stopped() {
         fx.bash("echo started; sleep 5", Some(1)).await,
         "started\n[timed out after 1s and was stopped]"
     );
+}
+
+#[tokio::test]
+async fn bash_without_a_timeout_is_stopped_after_10_minutes_with_its_children() {
+    let fx = Fixture::new().await;
     assert_eq!(
-        fx.bash("sleep 1", None).await,
-        "[exit code 0]",
-        "no `timeout` waits until the command ends"
+        stopped_at(&fx, None, Duration::from_secs(600)).await,
+        "started\n[timed out after 600s and was stopped]"
     );
+    let alive = format!(
+        "for i in $(seq 50); do kill -0 {} 2>/dev/null || exit 0; sleep 0.1; done; echo alive",
+        fx.get("child").trim()
+    );
+    assert_eq!(fx.bash(&alive, None).await, "[exit code 0]");
+}
+
+#[tokio::test]
+async fn bash_with_a_timeout_over_10_minutes_may_run_that_long() {
+    let fx = Fixture::new().await;
+    assert_eq!(
+        stopped_at(&fx, Some(3600), Duration::from_secs(3600)).await,
+        "started\n[timed out after 3600s and was stopped]"
+    );
+}
+
+/// What a `bash` call of a command that never ends returns once `limit` has
+/// passed, after checking that it still ran 10 s before. The command leaves
+/// the pid of a child process in `child`.
+async fn stopped_at(fx: &Fixture, timeout: Option<u64>, limit: Duration) -> String {
+    let margin = Duration::from_secs(10);
+    let endless = "echo started; sleep 100000 & echo $! > pid; mv pid child; wait";
+    let mut call = std::pin::pin!(fx.bash(endless, timeout));
+    let started = async {
+        while !fx.exists("child") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // The child can run before the task that times it: let that one start.
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    tokio::select! {
+        ran = &mut call => panic!("ended at once: {ran}"),
+        () = started => {}
+    }
+    skip(limit - margin).await;
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut call).await;
+    assert!(early.is_err(), "ended before {limit:?}: {early:?}");
+    skip(margin).await;
+    tokio::time::timeout(Duration::from_secs(10), call)
+        .await
+        .expect("still runs past its limit")
+}
+
+/// Moves the clock on by `time`. It runs as usual before and after, since a
+/// paused clock jumps ahead whenever the runtime waits for a real process.
+async fn skip(time: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(time).await;
+    tokio::time::resume();
 }
 
 #[tokio::test]
@@ -110,7 +165,7 @@ async fn bash_with_a_zero_timeout_fails_and_runs_nothing() {
     let fx = Fixture::new().await;
     assert_eq!(
         fx.bash("touch ran", Some(0)).await,
-        "Err: `timeout` must be at least 1; leave it out to wait until the command ends"
+        "Err: `timeout` must be at least 1; leave it out for the default of 600"
     );
     assert!(!fx.exists("ran"));
 }
@@ -149,6 +204,15 @@ async fn bash_names_the_signal_that_ended_a_command_and_what_likely_sent_it() {
             format!("before\n{ended}")
         );
     }
+}
+
+#[test]
+fn bash_tells_the_model_its_default_timeout() {
+    let tool = crate::builtin::bash::tool(None);
+    let description = tool.description;
+    assert!(description.contains("10 minutes"), "{description}");
+    let timeout = &tool.schema["properties"]["timeout"]["description"];
+    assert!(timeout.as_str().unwrap().contains("600"), "{timeout}");
 }
 
 #[test]

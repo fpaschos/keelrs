@@ -20,7 +20,7 @@ use crate::{Tool, ToolCall};
 struct BashArgs {
     /// The command line to run.
     command: String,
-    /// Seconds it may run before it is stopped; no limit when not given.
+    /// Seconds it may run before it is stopped; 600 (10 minutes) when not given.
     timeout: Option<u64>,
 }
 
@@ -39,14 +39,16 @@ fn description(shell: Option<&SandboxPath>) -> String {
     let mut text = format!(
         "Run a command line in the working directory, for builds, tests, git and other \
          programs. Returns its output, stderr merged into stdout, at most the last {MAX_LINES} \
-         lines or {} KB, then how it ended. It runs until it ends, or until it has printed \
-         {} MB, unless `timeout` (seconds) is given. Terminal escape codes are dropped and \
-         secrets it prints, such as API keys and private keys, show as [REDACTED]; `read` \
+         lines or {} KB, then how it ended. It runs until it ends, until it has printed \
+         {} MB, or until {} minutes have passed; give `timeout` (seconds) for a shorter or \
+         longer limit. Terminal escape codes are dropped and secrets it prints, such as API \
+         keys and private keys, show as [REDACTED]; `read` \
          shows a file exactly. Use `read`, `grep`, `glob`, `edit` and `write` for files, not `cat`, \
          `grep`, `find`, `sed` or `echo`. Don't change files with it in the same reply as \
          `write`, `edit`, `delete` or `move` calls on them.",
         MAX_BYTES / 1024,
-        MAX_PRINTED / (1024 * 1024)
+        MAX_PRINTED / (1024 * 1024),
+        DEFAULT_TIMEOUT.as_secs() / 60
     );
     if let Some(shell) = shell.filter(|shell| !shell.as_str().ends_with("/bash")) {
         text.push_str(&format!(
@@ -57,19 +59,20 @@ fn description(shell: Option<&SandboxPath>) -> String {
     text
 }
 
-/// Runs `args.command` to its end, or until it has printed
-/// [`MAX_PRINTED`]: its output's tail, then how it ended.
+/// Runs `args.command` to its end, until it has printed [`MAX_PRINTED`], or
+/// until its timeout, [`DEFAULT_TIMEOUT`] when none is given: its output's
+/// tail, then how it ended.
 async fn bash(sb: &Sandbox, args: BashArgs) -> Out {
     if args.timeout == Some(0) {
-        return Err(ToolExecutionError::invalid_args(
-            "`timeout` must be at least 1; leave it out to wait until the command ends",
-        ));
+        return Err(ToolExecutionError::invalid_args(format!(
+            "`timeout` must be at least 1; leave it out for the default of {}",
+            DEFAULT_TIMEOUT.as_secs()
+        )));
     }
-    let mut request = ExecRequest::shell(args.command).merge_stderr();
-    let timeout = args.timeout.map(Duration::from_secs);
-    if let Some(timeout) = timeout {
-        request = request.timeout(timeout);
-    }
+    let timeout = args.timeout.map_or(DEFAULT_TIMEOUT, Duration::from_secs);
+    let request = ExecRequest::shell(args.command)
+        .merge_stderr()
+        .timeout(timeout);
     let failed = |e: crate::Error| ToolExecutionError::other(e.to_string());
     let mut execution = sb.exec(request).await.map_err(failed)?;
     let mut tail = Tail::default();
@@ -93,7 +96,7 @@ async fn bash(sb: &Sandbox, args: BashArgs) -> Out {
         }
         Exit::TimedOut => format!(
             "timed out after {}s and was stopped{}",
-            args.timeout.unwrap_or_default(),
+            timeout.as_secs(),
             if tail.printed == 0 { SILENT } else { "" }
         ),
         Exit::Killed => "killed".to_owned(),
@@ -191,6 +194,9 @@ fn sent(signal: i32) -> (&'static str, &'static str) {
         _ => ("a signal", "something on this machine sent it"),
     }
 }
+
+/// How long a command may run when the model gives no `timeout`.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// Most output one `bash` call lets a command print before stopping it, as
 /// rig-tools 0.46.0-rc.1's shell did (removed in 0.47).
