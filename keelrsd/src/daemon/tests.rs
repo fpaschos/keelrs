@@ -8,12 +8,15 @@ use assert_fs::TempDir;
 use assert_fs::prelude::*;
 use keelrs::testing::ScriptedModel;
 use keelrs::{DispatchId, Runtime};
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream};
 
 use super::{Daemon, follow};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+const DISPATCH: &str = "01a2c8e8-4195-71a2-8aab-8f21a87c9b21";
 
 /// A client that writes and reads the JSON lines itself.
 struct Client {
@@ -210,10 +213,52 @@ async fn a_failed_message_is_an_error_with_its_reason() {
 
 #[tokio::test]
 async fn events_that_end_before_the_message_settles_are_an_error() {
-    let dispatch = json!("01a2c8e8-4195-71a2-8aab-8f21a87c9b21");
-    let dispatch: DispatchId = serde_json::from_value(dispatch).unwrap();
+    let dispatch: DispatchId = serde_json::from_value(json!(DISPATCH)).unwrap();
     let ended = follow(futures::stream::empty(), dispatch, |_| Ok(())).await;
     assert!(ended.unwrap_err().message.contains("send it again"));
+}
+
+#[tokio::test]
+async fn thinking_reaches_the_client_before_the_answer_unless_it_has_no_text() {
+    let stored = |seq: u64, kind: &str, event: Value| {
+        let row = json!({
+            "id": format!("01940000-0000-7000-8000-{seq:012}"), "agent": "generic",
+            "instance": "one", "seq": seq, "dispatch": DISPATCH, "at": 1, "type": kind,
+            "event": event,
+        });
+        Ok(serde_json::from_value(row).unwrap())
+    };
+    let events = futures::stream::iter([
+        stored(
+            1,
+            "assistant_message",
+            json!({"elapsed_ms": 1, "content": [
+                {"type": "reasoning", "text": "I should count."},
+                {"type": "reasoning", "text": ""},
+                {"type": "reasoning", "text": "", "redacted": true},
+                {"type": "text", "text": "Six."},
+            ]}),
+        ),
+        stored(2, "settled", json!({"outcome": "replied", "text": "Six."})),
+    ]);
+    let shown = Mutex::new(Vec::new());
+    let dispatch: DispatchId = serde_json::from_value(json!(DISPATCH)).unwrap();
+
+    let ended = follow(events, dispatch, |update| {
+        shown.lock().push(serde_json::to_value(update).unwrap());
+        Ok(())
+    })
+    .await;
+
+    ended.unwrap();
+    let chunk = |kind: &str, text: &str| json!({"sessionUpdate": kind, "content": {"type": "text", "text": text}});
+    assert_eq!(
+        *shown.lock(),
+        [
+            chunk("agent_thought_chunk", "I should count."),
+            chunk("agent_message_chunk", "Six."),
+        ]
+    );
 }
 
 #[tokio::test]

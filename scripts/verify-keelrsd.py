@@ -159,9 +159,9 @@ class Client:
         """Sends `text`; the request's id."""
         return self.ask("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
 
-    def text(self, session):
-        """What the agent wrote in `session`."""
-        return "".join(u["update"]["content"]["text"] for u in self.of(session, "agent_message_chunk"))
+    def text(self, session, kind="agent_message_chunk"):
+        """What the agent wrote in `session`, or its thinking."""
+        return "".join(u["update"]["content"]["text"] for u in self.of(session, kind))
 
     def of(self, session, kind):
         with self.arrived:
@@ -187,31 +187,35 @@ class Client:
 class Provider:
     """A model provider on localhost, which answers each request with the next of `replies`.
 
-    A reply is an HTTP status and a `retry-after`, or None for a connection that drops.
+    A reply is an HTTP status and a `retry-after`, None for a connection that drops,
+    or the content blocks of a message.
     """
 
     def __init__(self, case):
         self.replies = []
         self.requests = 0
+        self.body = None
         self.log = (OUT / f"{case.name}-provider.log").open("w")
         provider = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
-                self.rfile.read(int(self.headers["content-length"]))
+                provider.body = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 provider.requests += 1
                 reply = provider.replies.pop(0) if provider.replies else (500, None)
                 provider.log.write(f"{time.monotonic():.2f} request {provider.requests}: {reply}\n")
                 provider.log.flush()
-                if reply:
+                if isinstance(reply, list):
+                    self.reply(200, None, reply)
+                elif reply:
                     self.reply(*reply)
 
-            def reply(self, status, wait):
+            def reply(self, status, wait, content=({"type": "text", "text": "pelican"},)):
                 body = {"type": "error", "error": {"type": "mock_error", "message": f"mock {status}"}}
                 if status == 200:
                     body = {
                         "id": "m1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
-                        "content": [{"type": "text", "text": "pelican"}], "stop_reason": "end_turn",
+                        "content": content, "stop_reason": "end_turn",
                         "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
                     }
                 body = json.dumps(body).encode()
@@ -407,6 +411,69 @@ def retry(case):
         provider.close()
 
 
+def thinking(case):
+    """What the user sees of the model's thinking, and the level that a model gets."""
+    haiku = "anthropic/claude-haiku-4-5"
+
+    def warnings(daemon):
+        return [line for line in daemon.log.read_text().splitlines() if "WARN" in line]
+
+    daemon, client = case.serve(), case.client()
+    session = client.session(case.folder("shown"))
+    # At `low`, the model thinks only when a question is this hard.
+    puzzle = "Find the number of ordered triples (a, b, c) of positive integers with a + b + c = 60 and lcm(a, b, c) = 60. Use no tool. Reply with the number only."
+    answer = client.answer(client.prompt(session, puzzle))
+    kinds = [u["update"]["sessionUpdate"] for u in client.updates if u["sessionId"] == session]
+    thought = client.text(session, "agent_thought_chunk")
+    case.check("the user sees the thinking", thought.strip(), thought or answer)
+    before = "agent_message_chunk" in kinds and "agent_thought_chunk" in kinds[: kinds.index("agent_message_chunk")]
+    case.check("before the answer", before and "6" in client.text(session), [kinds, client.text(session)])
+    case.check("the default model takes the level: no warning", not warnings(daemon), warnings(daemon))
+
+    session = client.session(case.folder("haiku"))
+    client.call("session/set_model", {"sessionId": session, "modelId": haiku}, 10)
+    # Two turns, and still one warning.
+    answer = client.answer(client.prompt(session, run("pwd")))
+    case.check("a model with no level answers", stop_reason(answer) == "end_turn" and client.text(session), answer)
+    warned = warnings(daemon)
+    named = len(warned) == 1 and haiku in warned[0] and "low" in warned[0]
+    case.check("one warning names the model and the level", named, warned)
+    daemon.terminate()
+    daemon.wait(10)
+
+    provider = Provider(case)
+
+    def asked_for():
+        return {key: provider.body[key] for key in ("thinking", "output_config") if key in provider.body}
+
+    try:
+        daemon = case.serve(ANTHROPIC_BASE_URL=provider.url, ANTHROPIC_API_KEY="mock")
+        client = case.client()
+        text = {"type": "text", "text": "pelican"}
+        for name, hidden in (
+            ("empty", {"type": "thinking", "thinking": "", "signature": "c2ln"}),
+            ("redacted", {"type": "redacted_thinking", "data": "ZGF0YQ=="}),
+        ):
+            provider.script([hidden, text])
+            session = client.session(case.folder(name))
+            answer = client.answer(client.prompt(session, "Hello"), 30)
+            shown = client.of(session, "agent_thought_chunk")
+            case.check(f"{name} thinking: the user gets no thought", not shown, shown)
+            case.check(f"{name} thinking: the user gets the answer", client.text(session) == "pelican", client.text(session) or answer)
+        sent = asked_for()
+        asked = sent.get("thinking", {}).get("display") == "summarized" and sent.get("output_config") == {"effort": "low"}
+        case.check("the default model is asked for low and for readable thinking", asked, sent)
+        case.check("and no warning", not warnings(daemon), warnings(daemon))
+
+        provider.script([text])
+        session = client.session(case.folder("mock-haiku"))
+        client.call("session/set_model", {"sessionId": session, "modelId": haiku}, 10)
+        client.answer(client.prompt(session, "Hello"), 30)
+        case.check("a model with no level is sent none", provider.requests == 1 and not asked_for(), asked_for())
+    finally:
+        provider.close()
+
+
 def start(case):
     """A pipe with no daemon, a second daemon, and one after a killed daemon."""
     lonely = case.client()
@@ -508,7 +575,7 @@ def cleanup(case):
             process.wait()
 
 
-CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, start, detach, crew, cleanup)}
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, start, detach, crew, cleanup)}
 
 
 def main(names):

@@ -20,22 +20,29 @@ use crate::builtin::structured::Structured;
 use crate::event::Event;
 use crate::sandbox::unused;
 use crate::tool::{FailKind, Failed};
-use crate::{Agent, AgentContext, InstanceId, Tool, ToolCall};
+use crate::{Agent, AgentContext, InstanceId, Model, Tool, ToolCall};
 
 mod call;
 mod connect;
 mod convert;
 mod retry;
 mod structured;
+mod thinking;
 
 /// Rig's scripted model, which can also fail a turn.
 type RigMockModel = RigModel<RigMockScript, RigMockRuntime>;
 
-/// A run on "Go" of an agent on `mock/model` with no built-ins and `tools`,
-/// its model connected by `connect`.
-fn mock_run(tools: Vec<Tool>, structured: Option<Structured>, connect: Connect) -> Run {
+/// A run on "Go" of an agent on `model` with no built-ins and `tools`, its
+/// model connected by `connect`.
+fn mock_run(
+    model: impl Into<Model>,
+    tools: Vec<Tool>,
+    structured: Option<Structured>,
+    connect: Connect,
+) -> Run {
+    let model = model.into();
     let agent = Agent::new("scripted", move |cx: &mut AgentContext| {
-        cx.use_model("mock/model");
+        cx.use_model(model.clone());
         cx.use_sandbox(&unused()).only([]);
         tools.iter().for_each(|tool| cx.use_tool(tool.clone()));
         String::new()

@@ -63,6 +63,7 @@ What is different for an agent of a crew:
 
 - **Methods**: `initialize`, `session/new` (it reads `cwd` and `systemPrompt`), `session/prompt`, `session/cancel`, and `session/set_model` before the first message.
 - **Messages**: text and resource links. An image, a sound or an embedded file is refused.
+- **Thinking**: the client shows what the model thinks, before its answer. Every session runs at the level `low`, where Claude thinks only when a question is hard. A model that does not accept the level gets the nearest one, or none (Claude Haiku 4.5), and the daemon's log has a warning for each message. Text comes from Anthropic's models with adaptive thinking, such as Claude Sonnet 5.5: others may show none.
 - **A failed message** (a wrong key, for example) is an error with the reason. Nothing is retried: send the message again.
 - **A closed pipe** does not cancel: the running message goes on to its end. In a [crew](#in-a-crew) it cancels.
 - **Ctrl-C, SIGTERM or a closed terminal** stops the daemon, and every command that a session runs.

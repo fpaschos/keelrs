@@ -16,6 +16,7 @@ async fn turns_that_declare_the_same_model_connect_it_once() {
     let connections = Arc::new(AtomicUsize::new(0));
     let (mock, counted) = (model.clone(), connections.clone());
     let run = mock_run(
+        "mock/model",
         vec![lookup_order()],
         None,
         Arc::new(move |_| {

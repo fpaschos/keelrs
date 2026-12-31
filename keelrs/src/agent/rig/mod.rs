@@ -7,8 +7,8 @@
 //!
 //! `convert/` converts between Rig's types and keelrs's, both ways; `history.rs`
 //! holds the messages a run accepted; `run.rs` the run;
-//! `call.rs` how one tool call runs; `scripted.rs` the scripted model
-//! behind `keelrs::testing`.
+//! `call.rs` how one tool call runs; `thinking.rs` the thinking level a model
+//! gets; `scripted.rs` the scripted model behind `keelrs::testing`.
 
 mod call;
 mod convert;
@@ -16,6 +16,7 @@ mod history;
 mod run;
 #[cfg(feature = "testing")]
 mod scripted;
+mod thinking;
 
 pub(crate) use call::args_schema;
 #[cfg(test)]

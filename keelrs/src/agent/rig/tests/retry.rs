@@ -24,6 +24,7 @@ async fn run(turns: Vec<RigMockTurn>) -> (Result<SettledValue, String>, usize, D
     let model = RigMockModel::from_turns(turns);
     let mock = model.clone();
     let run = mock_run(
+        "mock/model",
         vec![lookup_order()],
         None,
         Arc::new(move |_| Ok(mock.clone().erase())),

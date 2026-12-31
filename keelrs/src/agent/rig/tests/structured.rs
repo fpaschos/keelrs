@@ -23,6 +23,7 @@ async fn a_failed_model_turn_is_not_re_asked_as_a_missing_result() {
     ]);
     let mock = model.clone();
     let run = mock_run(
+        "mock/model",
         Vec::new(),
         Some(Structured::from_spec(StructuredSpec::of::<Plan>())),
         Arc::new(move |_| Ok(mock.clone().erase())),

@@ -46,12 +46,16 @@ impl From<String> for Model {
 
 /// How much a model reasons before it answers, as Flue's `thinkingLevel`.
 ///
-/// Rig refuses a level the model does not list; the dispatch then settles as
-/// [`Outcome::Failed`](crate::Outcome::Failed). There is no token-budget
-/// level: Anthropic turns thinking off for a manual budget after a tool turn.
+/// A model that does not accept the level gets the nearest lower one that it
+/// accepts, else its lowest. One that takes no level, or does not reason, gets
+/// none. The log then has one warning for the dispatch. A level of a model that
+/// Rig's catalog does not know is sent as it is, with a warning too.
+///
+/// There is no token-budget level: Anthropic turns thinking off for a manual
+/// budget after a tool turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Thinking {
-    /// No reasoning.
+    /// No reasoning; the lowest level on a model that cannot turn it off.
     Off,
     /// The least reasoning the model offers.
     Minimal,

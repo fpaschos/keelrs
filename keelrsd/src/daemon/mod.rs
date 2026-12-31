@@ -18,14 +18,18 @@ use futures::{Stream, StreamExt as _};
 use keelrs::event::Event;
 use keelrs::sandbox::{self, Sandbox};
 use keelrs::store::StoredEvent;
-use keelrs::{Agent, AgentContext, AgentInstance, DispatchId, InstanceId, Runtime, RuntimeBuilder};
+use keelrs::{
+    Agent, AgentContext, AgentInstance, DispatchId, InstanceId, Model, Runtime, RuntimeBuilder,
+    Thinking,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
 
 use crate::convert::{
-    SetModelRequest, SetModelResponse, failed, instructions, refused, stop_reason, text, updates,
+    SetModelRequest, SetModelResponse, event_to_acp, failed, instructions_from_acp, refused,
+    settled_to_acp, text_from_acp,
 };
 use crate::crew::Crew;
 
@@ -70,7 +74,7 @@ impl Daemon {
         let agent = Agent::new("generic", {
             let folders = Arc::clone(&folders);
             move |cx: &mut AgentContext<Role>| {
-                cx.use_model(cx.data().model.clone());
+                cx.use_model(Model::new(&cx.data().model).thinking(Thinking::Low));
                 // `open` puts it there before the instance exists.
                 let folder = folders.lock()[cx.id()].clone();
                 cx.use_sandbox(&folder);
@@ -141,7 +145,7 @@ impl Daemon {
             .on_receive_request(
                 async move |prompt: PromptRequest, responder, client: ConnectionTo<Client>| {
                     let id = prompt.session_id;
-                    let message = text(&prompt.prompt)?;
+                    let message = text_from_acp(&prompt.prompt)?;
                     let instance = self.started(&prompted, &id)?;
                     // Dispatched before the client's next message is read, so a
                     // cancel that follows finds it.
@@ -195,7 +199,7 @@ impl Daemon {
                 new.cwd.display()
             )));
         }
-        let instructions = instructions(new.system_prompt.as_ref())?;
+        let instructions = instructions_from_acp(new.system_prompt.as_ref())?;
         let mut folder = sandbox::local().root(new.cwd);
         for (name, value) in crew.vars() {
             folder = folder.env(name, value);
@@ -252,9 +256,9 @@ async fn follow(
             continue;
         }
         if let Event::Settled(settled) = &stored.event {
-            return stop_reason(settled);
+            return settled_to_acp(settled);
         }
-        for update in updates(&stored.event) {
+        for update in event_to_acp(&stored.event) {
             show(update)?;
         }
     }

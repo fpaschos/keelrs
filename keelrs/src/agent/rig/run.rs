@@ -18,8 +18,8 @@ use rig_core::DynModel as RigDynModel;
 use rig_core::catalog::Catalog as RigCatalog;
 use rig_core::completion::message::turn_failure;
 use rig_core::completion::{
-    CompletionResponse as RigCompletionResponse, GenerationOptions as RigGenerationOptions,
-    ToolDefinition as RigToolDefinition, Usage as RigUsage,
+    CompletionResponse as RigCompletionResponse, ToolDefinition as RigToolDefinition,
+    Usage as RigUsage,
 };
 use rig_core::driver::RetryPolicy as RigRetryPolicy;
 use rig_core::message::{AssistantContent as RigAssistantContent, Message as RigMessage};
@@ -29,6 +29,7 @@ use tokio::time::Instant;
 use super::call::answer;
 use super::convert::{self, ToEvent as _, ToRig as _};
 use super::history::Message;
+use super::thinking;
 use crate::agent::{SettledValue, TurnSetup};
 use crate::builtin::structured::{
     FINISH_STRUCTURED, FOOTER, MAX_STRUCTURED_REASKS, REASK, Structured,
@@ -89,6 +90,8 @@ pub(crate) struct Run {
     connect: Connect,
     /// The declared model this run is connected to; connected again when a turn declares another.
     connected: Option<(Model, RigDynModel<RigCompletion>)>,
+    /// Whether this run warned about a thinking level: once is enough.
+    warned: bool,
     /// How many of the run's messages were produced so far.
     produced: usize,
 }
@@ -121,6 +124,7 @@ impl Run {
             caches,
             connect,
             connected: None,
+            warned: false,
             produced: 0,
         }
     }
@@ -293,8 +297,8 @@ impl Run {
         // The skill catalog follows the instructions (How a skill reaches the model).
         let parts: Vec<String> = instructions.into_iter().chain(catalog(skills)).collect();
         spec.preamble = (!parts.is_empty()).then(|| parts.join("\n\n"));
-        if let Some(thinking) = model.thinking {
-            spec.options = RigGenerationOptions::default().reasoning(thinking.to_rig()?);
+        if let Some(asked) = model.thinking {
+            thinking::ask_for(asked, &model, &mut spec, &mut self.warned)?;
         }
         let tools = Arc::new(tools.into_iter().map(|t| (t.name.to_string(), t)).collect());
         Ok(Turn {
