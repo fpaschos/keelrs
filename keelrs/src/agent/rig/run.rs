@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
@@ -21,6 +21,7 @@ use rig_core::completion::{
     CompletionResponse as RigCompletionResponse, GenerationOptions as RigGenerationOptions,
     ToolDefinition as RigToolDefinition, Usage as RigUsage,
 };
+use rig_core::driver::RetryPolicy as RigRetryPolicy;
 use rig_core::message::{AssistantContent as RigAssistantContent, Message as RigMessage};
 use rig_core::operation::Completion as RigCompletion;
 use tokio::time::Instant;
@@ -38,6 +39,12 @@ use crate::sandbox::Sandbox;
 use crate::skills::catalog::catalog;
 use crate::skills::tools::skill_tools;
 use crate::{Model, Tool};
+
+/// How many times a failed model call is sent again.
+const MAX_RETRIES: u32 = 3;
+
+/// The longest wait before a retry. A provider that asks for more fails the dispatch.
+const MAX_RETRY_WAIT: Duration = Duration::from_mins(5);
 
 /// Where a run stores what it produced before it goes on.
 ///
@@ -246,7 +253,7 @@ impl Run {
         Ok(events)
     }
 
-    /// Sets up the turn and calls the model once, leaving its answer with the
+    /// Sets up the turn and calls the model, leaving its answer with the
     /// run. Returns the turn's tools, by name, and its sandbox, and the
     /// call's usage and time.
     async fn call_model(
@@ -256,9 +263,9 @@ impl Run {
     ) -> Result<((Arc<HashMap<String, Tool>>, Sandbox), (RigUsage, Duration)), String> {
         let turn = self.set_up_turn()?;
         let model = self.connect(&turn.model)?;
-        let started = Instant::now();
-        let (response, policy) = call(model, &turn.spec, turn.definitions, prompt, history).await?;
-        let called = (response.usage, started.elapsed());
+        let (response, policy, elapsed) =
+            call(model, &turn.spec, turn.definitions, prompt, history).await?;
+        let called = (response.usage, elapsed);
         self.accept(&response, policy)?;
         self.reask_if_text(&response)?;
         Ok(((turn.tools, turn.sandbox), called))
@@ -383,15 +390,16 @@ struct Turn {
     sandbox: Sandbox,
 }
 
-/// Calls `model` once with a turn's `spec` and tool `definitions`; returns
-/// its answer and the policy the run reads it by.
+/// Calls `model` with a turn's `spec` and tool `definitions`, again after a
+/// temporary error; returns its answer, the policy the run reads it by, and
+/// how long the call that answered took.
 async fn call(
     model: &RigDynModel<RigCompletion>,
     spec: &RigRunSpec,
     definitions: Vec<Arc<RigToolDefinition>>,
     prompt: &RigMessage,
     history: &[Arc<RigMessage>],
-) -> Result<(RigCompletionResponse, RigTurnPolicy), String> {
+) -> Result<(RigCompletionResponse, RigTurnPolicy, Duration), String> {
     let capabilities = &model.capabilities().completion;
     let prepared = prepare_request(
         spec,
@@ -404,9 +412,22 @@ async fn call(
     )
     .map_err(|e| e.to_string())?;
     let policy = prepared.policy.clone();
-    let response = model
-        .call(prepared.request)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok((response, policy))
+    // Not Rig's retry layer: it waits as long as the provider asks.
+    let retry = RigRetryPolicy::new(MAX_RETRIES);
+    let mut retries = 0;
+    loop {
+        let started = Instant::now();
+        let error = match model.call(prepared.request.clone()).await {
+            Ok(response) => return Ok((response, policy, started.elapsed())),
+            Err(error) => error,
+        };
+        let class = error.failure_class();
+        let wait = retry.delay_for(&error, retries, SystemTime::now());
+        if retries == retry.retries || !retry.allows(class) || wait > MAX_RETRY_WAIT {
+            return Err(error.to_string());
+        }
+        tracing::warn!(%class, ?wait, "model call failed, calling again");
+        tokio::time::sleep(wait).await;
+        retries += 1;
+    }
 }

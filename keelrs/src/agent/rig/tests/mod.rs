@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use rig_core::driver::Model as RigModel;
+use rig_core::test_utils::{MockRuntime as RigMockRuntime, MockScript as RigMockScript};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -23,7 +25,11 @@ use crate::{Agent, AgentContext, InstanceId, Tool, ToolCall};
 mod call;
 mod connect;
 mod convert;
+mod retry;
 mod structured;
+
+/// Rig's scripted model, which can also fail a turn.
+type RigMockModel = RigModel<RigMockScript, RigMockRuntime>;
 
 /// A run on "Go" of an agent on `mock/model` with no built-ins and `tools`,
 /// its model connected by `connect`.

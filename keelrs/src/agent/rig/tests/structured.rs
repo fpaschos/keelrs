@@ -3,9 +3,7 @@
 //! needs the private `Run` and a `Connect` of its own.
 
 use rig_core::completion::FinishReason as RigFinishReason;
-use rig_core::test_utils::{
-    MockCompletionModel as RigMockCompletionModel, MockTurn as RigMockTurn,
-};
+use rig_core::test_utils::MockTurn as RigMockTurn;
 
 use super::*;
 use crate::builtin::structured::{FINISH_STRUCTURED, StructuredSpec};
@@ -19,7 +17,7 @@ struct Plan {
 
 #[tokio::test]
 async fn a_failed_model_turn_is_not_re_asked_as_a_missing_result() {
-    let model = RigMockCompletionModel::from_turns([
+    let model = RigMockModel::from_turns([
         RigMockTurn::text("").with_finish_reason(RigFinishReason::Length),
         RigMockTurn::tool_call("c1", FINISH_STRUCTURED, json!({"steps": []})),
     ]);

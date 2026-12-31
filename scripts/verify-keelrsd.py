@@ -25,6 +25,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from processes import CREW, kill_left, running, until
@@ -183,6 +184,61 @@ class Client:
         self.wire.close()
 
 
+class Provider:
+    """A model provider on localhost, which answers each request with the next of `replies`.
+
+    A reply is an HTTP status and a `retry-after`, or None for a connection that drops.
+    """
+
+    def __init__(self, case):
+        self.replies = []
+        self.requests = 0
+        self.log = (OUT / f"{case.name}-provider.log").open("w")
+        provider = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["content-length"]))
+                provider.requests += 1
+                reply = provider.replies.pop(0) if provider.replies else (500, None)
+                provider.log.write(f"{time.monotonic():.2f} request {provider.requests}: {reply}\n")
+                provider.log.flush()
+                if reply:
+                    self.reply(*reply)
+
+            def reply(self, status, wait):
+                body = {"type": "error", "error": {"type": "mock_error", "message": f"mock {status}"}}
+                if status == 200:
+                    body = {
+                        "id": "m1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
+                        "content": [{"type": "text", "text": "pelican"}], "stop_reason": "end_turn",
+                        "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
+                    }
+                body = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                if wait is not None:
+                    self.send_header("retry-after", str(wait))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def script(self, *replies):
+        self.replies, self.requests = list(replies), 0
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.log.close()
+
+
 def run(command):
     return f"Call the bash tool one time with exactly this command, and no timeout:\n\n{command}\n\nThen reply with the word done."
 
@@ -305,6 +361,52 @@ def failure(case):
         daemon.wait(10)
 
 
+def retry(case):
+    """A provider with temporary errors, a long wait, errors that last, and a cancel during a wait."""
+    provider = Provider(case)
+    try:
+        case.serve(ANTHROPIC_BASE_URL=provider.url, ANTHROPIC_API_KEY="mock")
+        client = case.client()
+        ok, slow_down = (200, None), (429, 0)
+        for name, replies, requests in (
+            ("429 once", [(429, 1), ok], 2),
+            ("one dropped connection", [None, ok], 2),
+            ("429 three times", [slow_down] * 3 + [ok], 4),
+            ("429 four times", [slow_down] * 4 + [ok], 4),
+            ("429 that asks for 5 hours", [(429, 18000), ok], 1),
+            ("400", [(400, None), ok], 1),
+            ("401", [(401, None), ok], 1),
+        ):
+            provider.script(*replies)
+            session = client.session(case.folder(name.replace(" ", "-")))
+            began = time.monotonic()
+            answer = client.answer(client.prompt(session, "Hello"), 30)
+            took = time.monotonic() - began
+            if requests == len(replies):
+                case.check(f"{name}: the user gets the reply", client.text(session) == "pelican", client.text(session) or answer)
+            else:
+                message = answer.get("error", {}).get("message", "")
+                case.check(f"{name}: the user gets the error", f"mock {replies[0][0]}" in message, message or answer)
+            case.check(f"{name}: {requests} requests", provider.requests == requests, provider.requests)
+            if requests == 1:
+                case.check(f"{name}: at once", took < 5, f"{took:.1f} s")
+
+        provider.script((429, 60), ok)
+        session = client.session(case.folder("cancelled"))
+        id = client.prompt(session, "Hello")
+        case.check("cancel: the provider asks for a wait", until(lambda: provider.requests == 1, 10), provider.requests)
+        time.sleep(0.5)
+        case.check("cancel: the prompt waits", id not in client.answers, client.answers.get(id))
+        client.send({"method": "session/cancel", "params": {"sessionId": session}})
+        answer = client.answer(id, 2)
+        case.check("cancel: the prompt ends as cancelled within 2 s", stop_reason(answer) == "cancelled", answer)
+        case.check("cancel: no more requests", provider.requests == 1, provider.requests)
+        answer = client.answer(client.prompt(session, "Hello"), 30)
+        case.check("cancel: the session goes on", stop_reason(answer) == "end_turn", answer)
+    finally:
+        provider.close()
+
+
 def start(case):
     """A pipe with no daemon, a second daemon, and one after a killed daemon."""
     lonely = case.client()
@@ -406,7 +508,7 @@ def cleanup(case):
             process.wait()
 
 
-CASES = {f.__name__: f for f in (talk, cancel, stop, failure, start, detach, crew, cleanup)}
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, start, detach, crew, cleanup)}
 
 
 def main(names):

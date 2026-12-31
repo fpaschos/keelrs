@@ -3,15 +3,13 @@
 
 use std::sync::atomic::AtomicUsize;
 
-use rig_core::test_utils::{
-    MockCompletionModel as RigMockCompletionModel, MockTurn as RigMockTurn,
-};
+use rig_core::test_utils::MockTurn as RigMockTurn;
 
 use super::*;
 
 #[tokio::test]
 async fn turns_that_declare_the_same_model_connect_it_once() {
-    let model = RigMockCompletionModel::from_turns([
+    let model = RigMockModel::from_turns([
         RigMockTurn::tool_call("c1", "lookup_order", json!({"order_id": "A1"})),
         RigMockTurn::text("Found it."),
     ]);

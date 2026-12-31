@@ -17,8 +17,8 @@ use rig_core::message::{
     ToolResultContent as RigToolResultContent, UserContent as RigUserContent,
 };
 use rig_core::test_utils::{
-    MockCompletionModel as RigMockCompletionModel, MockFrame as RigMockFrame,
-    MockScript as RigMockScript, MockTurn as RigMockTurn,
+    MockFrame as RigMockFrame, MockRuntime as RigMockRuntime, MockScript as RigMockScript,
+    MockTurn as RigMockTurn,
 };
 use serde_json::Value;
 
@@ -110,9 +110,11 @@ impl RigTransport<RigMockScript> for Connection {
             )),
             Some(Turn::Hang) => RigOpening::new(std::future::pending()),
             // rig-core's runtime answers one turn; it takes no turns once built.
-            Some(Turn::Reply(turn)) => RigMockCompletionModel::from_turns([*turn])
-                .transport
-                .send(request, exchange),
+            Some(Turn::Reply(turn)) => {
+                RigModel::<RigMockScript, RigMockRuntime>::from_turns([*turn])
+                    .transport
+                    .send(request, exchange)
+            }
         }
     }
 }
