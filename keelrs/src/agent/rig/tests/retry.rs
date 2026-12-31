@@ -9,13 +9,14 @@ use tokio::time::Instant;
 use super::*;
 use crate::agent::SettledValue;
 
+/// The provider's answer with the HTTP status `status` and the text `body`.
+fn refusal(status: &str, body: String) -> RigMockTurn {
+    RigMockTurn::provider_response_error(status.parse().unwrap(), body, "r1")
+}
+
 /// A rate limit that asks for `wait`, such as `1s`.
 fn rate_limit(wait: &str) -> RigMockTurn {
-    RigMockTurn::provider_response_error(
-        "429".parse().unwrap(),
-        format!("try again in {wait}"),
-        "r1",
-    )
+    refusal("429", format!("try again in {wait}"))
 }
 
 /// Runs a dispatch on a model that answers with `turns`: its result, how many
@@ -76,4 +77,15 @@ async fn the_fourth_failure_of_a_call_fails_the_dispatch() {
     let reason = result.expect_err("the run settled");
     assert!(reason.contains("429"), "{reason}");
     assert_eq!(calls, 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_that_lasts_fails_the_dispatch_at_once() {
+    for status in ["400", "401"] {
+        let turns = vec![refusal(status, "no".into()), RigMockTurn::text("Hi.")];
+        let (result, calls, took) = run(turns).await;
+        let reason = result.expect_err("the run settled");
+        assert!(reason.contains(status), "{reason}");
+        assert_eq!((calls, took), (1, Duration::ZERO), "{status}");
+    }
 }

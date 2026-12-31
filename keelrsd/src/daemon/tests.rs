@@ -293,6 +293,19 @@ async fn the_system_prompt_is_the_instructions_and_an_unknown_mode_is_refused() 
 }
 
 #[tokio::test]
+async fn a_folder_that_is_not_there_and_a_session_of_another_client_are_refused() {
+    let (daemon, mut client, folder, session) = start(&ScriptedModel::new()).await;
+    for cwd in ["relative".into(), folder.path().join("missing")] {
+        let new = json!({"cwd": cwd, "mcpServers": []});
+        let refused = client.call("session/new", new).await;
+        assert!(refused["error"]["message"].is_string(), "{refused}");
+    }
+    let mut other = Client::of(&daemon).await;
+    let refused = other.prompt(&session).await;
+    assert!(refused["error"]["message"].is_string(), "{refused}");
+}
+
+#[tokio::test]
 async fn a_model_set_before_the_first_message_is_used_and_refused_after_it() {
     let model = ScriptedModel::new().reply("One.").reply("Two.");
     let (_daemon, mut client, _folder, session) = start(&model).await;
@@ -341,6 +354,7 @@ async fn a_wrong_option_or_level_and_one_after_the_first_message_are_refused() {
     let (_daemon, mut client, _folder, session) = start(&model).await;
     for (option, value) in [
         ("effort", json!({"value": "huge"})),
+        ("effort", json!({"value": "HIGH"})),
         ("effort", json!({"type": "boolean", "value": true})),
         ("model", json!({"value": "low"})),
     ] {

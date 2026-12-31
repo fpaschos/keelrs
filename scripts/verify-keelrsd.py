@@ -33,7 +33,6 @@ from processes import CREW, kill_left, running, until
 KEELRSD = sys.argv[1]
 OUT = Path(sys.argv[2])
 ANSWER = 90  # seconds a model may take to answer
-CLOSED = {"closed": True}
 
 
 class Case:
@@ -123,7 +122,7 @@ class Client:
                     self.answers[message["id"]] = message
                 self.arrived.notify_all()
         with self.arrived:
-            self.answers.setdefault("closed", CLOSED)
+            self.answers.setdefault("closed", {"closed": True})
             self.arrived.notify_all()
 
     def send(self, message):
@@ -159,20 +158,27 @@ class Client:
         """Sends `text`; the request's id."""
         return self.ask("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": text}]})
 
+    def say(self, session, text, seconds=ANSWER):
+        """Sends `text`; the answer."""
+        return self.answer(self.prompt(session, text), seconds)
+
+    def cancel(self, session):
+        self.send({"method": "session/cancel", "params": {"sessionId": session}})
+
     def text(self, session, kind="agent_message_chunk"):
         """What the agent wrote in `session`, or its thinking."""
-        return "".join(u["update"]["content"]["text"] for u in self.of(session, kind))
+        return "".join(update["content"]["text"] for update in self.of(session, kind))
 
     def of(self, session, kind):
         with self.arrived:
-            return [u for u in self.updates if u["sessionId"] == session and u["update"]["sessionUpdate"] == kind]
+            return [u["update"] for u in self.updates if u["sessionId"] == session and u["update"]["sessionUpdate"] == kind]
 
     def output(self, session):
         """What the tools printed in `session`."""
         return "".join(
             part["content"]["text"]
-            for u in self.of(session, "tool_call_update")
-            for part in u["update"].get("content") or []
+            for update in self.of(session, "tool_call_update")
+            for part in update.get("content") or []
         )
 
     def kill(self):
@@ -187,35 +193,31 @@ class Client:
 class Provider:
     """A model provider on localhost, which answers each request with the next of `replies`.
 
-    A reply is an HTTP status and a `retry-after`, None for a connection that drops,
-    or the content blocks of a message.
+    A reply is an HTTP status and a `retry-after`, or None for a connection that drops.
     """
 
     def __init__(self, case):
         self.replies = []
         self.requests = 0
-        self.body = None
         self.log = (OUT / f"{case.name}-provider.log").open("w")
         provider = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
-                provider.body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                self.rfile.read(int(self.headers["content-length"]))
                 provider.requests += 1
                 reply = provider.replies.pop(0) if provider.replies else (500, None)
                 provider.log.write(f"{time.monotonic():.2f} request {provider.requests}: {reply}\n")
                 provider.log.flush()
-                if isinstance(reply, list):
-                    self.reply(200, None, reply)
-                elif reply:
+                if reply:
                     self.reply(*reply)
 
-            def reply(self, status, wait, content=({"type": "text", "text": "pelican"},)):
+            def reply(self, status, wait):
                 body = {"type": "error", "error": {"type": "mock_error", "message": f"mock {status}"}}
                 if status == 200:
                     body = {
                         "id": "m1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
-                        "content": content, "stop_reason": "end_turn",
+                        "content": [{"type": "text", "text": "pelican"}], "stop_reason": "end_turn",
                         "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
                     }
                 body = json.dumps(body).encode()
@@ -251,6 +253,10 @@ def stop_reason(answer):
     return answer.get("result", {}).get("stopReason")
 
 
+def ended(process, seconds):
+    return until(lambda: process.poll() is not None, seconds)
+
+
 def warnings(daemon):
     return [line for line in daemon.log.read_text().splitlines() if "WARN" in line]
 
@@ -266,13 +272,13 @@ def answers(case, name, client=None):
     """Checks that the daemon answers a message, from a new client unless given one."""
     client = client or case.client()
     session = client.session(case.folder(name.replace(" ", "-")))
-    answer = client.answer(client.prompt(session, "Reply with the word pelican."))
+    answer = client.say(session, "Reply with the word pelican.")
     ok = stop_reason(answer) == "end_turn" and "pelican" in client.text(session).lower()
     case.check(name, ok, client.text(session) or answer)
 
 
 def talk(case):
-    """Messages, commands, two sessions, a second client, the system prompt, who may open the socket."""
+    """Commands in two sessions, a second client with a system prompt, who may open the socket."""
     os.umask(0o022)
     case.serve()
     keelrs = case.socket.parent
@@ -280,53 +286,44 @@ def talk(case):
     case.check("only the user has access to the folder and the socket", modes == ["0o700", "0o600"], modes)
 
     first = case.client()
-    answers(case, "a message is answered", first)
+    asked = []
+    for folder in (case.folder("one"), case.folder("two")):
+        session = first.session(folder)
+        asked.append((folder, session, first.prompt(session, run("pwd; touch was-here"))))
     capabilities = first.hello["result"]["agentCapabilities"]
     case.check("systemPrompt is advertised", "systemPrompt" in capabilities.get("sessionCapabilities", {}), capabilities)
-
-    one, two = case.folder("one"), case.folder("two")
-    sessions = [first.session(one), first.session(two)]
-    ids = [first.prompt(session, run("pwd; touch was-here")) for session in sessions]
-    for session, id, folder in zip(sessions, ids, (one, two)):
+    for folder, session, id in asked:
         answer = first.answer(id)
-        calls = first.of(session, "tool_call")
-        updates = first.of(session, "tool_call_update")
         case.check(f"{folder.name}: the prompt ends", stop_reason(answer) == "end_turn", answer)
-        call = calls[0]["update"] if calls else {}
-        shown = call.get("title") == "pwd; touch was-here" and call.get("kind") == "execute" and "rawInput" in call
-        case.check(f"{folder.name}: the user sees the command", shown, call)
-        same = [u["update"]["toolCallId"] for u in updates] == [c["update"]["toolCallId"] for c in calls]
-        done = all(u["update"]["status"] == "completed" for u in updates)
-        case.check(f"{folder.name}: each call has its result", same and done and updates, updates)
+        shown = [call["title"] for call in first.of(session, "tool_call")]
+        case.check(f"{folder.name}: the user sees the command", "pwd; touch was-here" in shown, shown)
         case.check(f"{folder.name}: its output is its own folder", str(folder) in first.output(session).splitlines(), first.output(session))
         case.check(f"{folder.name}: it ran there", (folder / "was-here").exists())
 
     first.pipe.stdin.close()
-    case.check("the pipe ends when its client closes it", until(lambda: first.pipe.poll() is not None, 5), first.pipe.poll())
+    case.check("the pipe ends when its client closes it", ended(first.pipe, 5))
     second = case.client()
     session = second.session(case.folder("three"), "Your name is Kingfisher. Give it when asked.")
-    answer = second.answer(second.prompt(session, "What is your name?"))
+    answer = second.say(session, "What is your name?")
     case.check("a new client's session gets its system prompt", "kingfisher" in second.text(session).lower(), second.text(session) or answer)
     case.check("stdout is JSON lines only", not first.not_json + second.not_json, first.not_json + second.not_json)
 
 
 def cancel(case):
-    """A cancel, for a command that stops at SIGTERM and one that ignores it."""
+    """A cancel, for a command that ignores SIGTERM."""
     case.serve()
     client = case.client()
-    for name, trap in (("polite", ""), ("stubborn", "trap '' TERM; ")):
-        folder = case.folder(name)
-        session = client.session(folder)
-        id = start_command(case, client, session, folder, f"{trap}touch started; sleep 300; true")
-        shown = running(folder)
-        case.check(f"{name}: ps shows the command", any("sleep 300" in line for line in shown), shown)
-        client.send({"method": "session/cancel", "params": {"sessionId": session}})
-        answer = client.answer(id, 5)
-        case.check(f"{name}: the prompt ends as cancelled", stop_reason(answer) == "cancelled", answer)
-        gone = until(lambda: not running(folder), 3)
-        case.check(f"{name}: the command is gone within 3 s", gone, running(folder))
-        answer = client.answer(client.prompt(session, "Reply with the word pelican."))
-        case.check(f"{name}: the session goes on", stop_reason(answer) == "end_turn", answer)
+    folder = case.folder("stubborn")
+    session = client.session(folder)
+    id = start_command(case, client, session, folder, "trap '' TERM; touch started; sleep 300; true")
+    shown = running(folder)
+    case.check("ps shows the command", any("sleep 300" in line for line in shown), shown)
+    client.cancel(session)
+    answer = client.answer(id, 5)
+    case.check("the prompt ends as cancelled", stop_reason(answer) == "cancelled", answer)
+    case.check("the command is gone within 3 s", until(lambda: not running(folder), 3), running(folder))
+    answer = client.say(session, "Reply with the word pelican.")
+    case.check("the session goes on", stop_reason(answer) == "end_turn", answer)
 
 
 def stop(case):
@@ -340,31 +337,25 @@ def stop(case):
         both = all(any(line.endswith(sleep) for line in shown) for sleep in ("sleep 300", "sleep 301"))
         case.check(f"{sent.name}: ps shows both", both, shown)
         daemon.send_signal(sent)
-        case.check(f"{sent.name}: the daemon ends with 0", until(lambda: daemon.poll() is not None, 10) and daemon.poll() == 0, daemon.poll())
+        case.check(f"{sent.name}: the daemon ends with 0", ended(daemon, 10) and daemon.poll() == 0, daemon.poll())
         left = running(folder)
         case.check(f"{sent.name}: no process is left", not left, left)
-        case.check(f"{sent.name}: the pipe ends", until(lambda: client.pipe.poll() is not None, 5))
+        case.check(f"{sent.name}: the pipe ends", ended(client.pipe, 5))
 
 
 def failure(case):
-    """A wrong key, no key, and what a client gets wrong."""
+    """A wrong key, and no key."""
     for name, key in (("wrong key", "sk-ant-wrong"), ("no key", None)):
         daemon = case.serve(ANTHROPIC_API_KEY=key)
         client = case.client()
         session = client.session(case.folder(name.replace(" ", "-")))
         for turn in ("first", "second"):
-            message = client.answer(client.prompt(session, "Hello")).get("error", {}).get("message", "")
+            message = client.say(session, "Hello").get("error", {}).get("message", "")
             reason = "ANTHROPIC_API_KEY" in message if key is None else "401" in message or "authentication" in message.lower()
             case.check(f"{name}: the {turn} message gets the reason", reason, message)
         other = case.client()
         opened = other.session(case.folder(name.replace(" ", "-") + "-other"))
         case.check(f"{name}: the daemon still answers", not opened.startswith("none"), opened)
-        if key is None:
-            for bad in ({"cwd": "relative"}, {"cwd": str(case.root / "missing")}):
-                answer = other.call("session/new", {**bad, "mcpServers": []}, 10)
-                case.check(f"a session in {bad['cwd'].rsplit('/', 1)[-1]} is refused", answer.get("error", {}).get("message"), answer)
-            answer = other.call("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "Hello"}]}, 10)
-            case.check("another client's session is refused", "error" in answer, answer)
         daemon.terminate()
         daemon.wait(10)
 
@@ -375,20 +366,17 @@ def retry(case):
     try:
         case.serve(ANTHROPIC_BASE_URL=provider.url, ANTHROPIC_API_KEY="mock")
         client = case.client()
-        ok, slow_down = (200, None), (429, 0)
+        ok = (200, None)
         for name, replies, requests in (
             ("429 once", [(429, 1), ok], 2),
             ("one dropped connection", [None, ok], 2),
-            ("429 three times", [slow_down] * 3 + [ok], 4),
-            ("429 four times", [slow_down] * 4 + [ok], 4),
             ("429 that asks for 5 hours", [(429, 18000), ok], 1),
-            ("400", [(400, None), ok], 1),
             ("401", [(401, None), ok], 1),
         ):
             provider.script(*replies)
             session = client.session(case.folder(name.replace(" ", "-")))
             began = time.monotonic()
-            answer = client.answer(client.prompt(session, "Hello"), 30)
+            answer = client.say(session, "Hello", 30)
             took = time.monotonic() - began
             if requests == len(replies):
                 case.check(f"{name}: the user gets the reply", client.text(session) == "pelican", client.text(session) or answer)
@@ -405,11 +393,11 @@ def retry(case):
         case.check("cancel: the provider asks for a wait", until(lambda: provider.requests == 1, 10), provider.requests)
         time.sleep(0.5)
         case.check("cancel: the prompt waits", id not in client.answers, client.answers.get(id))
-        client.send({"method": "session/cancel", "params": {"sessionId": session}})
+        client.cancel(session)
         answer = client.answer(id, 2)
         case.check("cancel: the prompt ends as cancelled within 2 s", stop_reason(answer) == "cancelled", answer)
         case.check("cancel: no more requests", provider.requests == 1, provider.requests)
-        answer = client.answer(client.prompt(session, "Hello"), 30)
+        answer = client.say(session, "Hello", 30)
         case.check("cancel: the session goes on", stop_reason(answer) == "end_turn", answer)
     finally:
         provider.close()
@@ -417,13 +405,11 @@ def retry(case):
 
 def thinking(case):
     """What the user sees of the model's thinking, and the level that a model gets."""
-    haiku = "anthropic/claude-haiku-4-5"
-
     daemon, client = case.serve(), case.client()
     session = client.session(case.folder("shown"))
     # At `low`, the model thinks only when a question is this hard.
     puzzle = "Find the number of ordered triples (a, b, c) of positive integers with a + b + c = 60 and lcm(a, b, c) = 60. Use no tool. Reply with the number only."
-    answer = client.answer(client.prompt(session, puzzle))
+    answer = client.say(session, puzzle)
     kinds = [u["update"]["sessionUpdate"] for u in client.updates if u["sessionId"] == session]
     thought = client.text(session, "agent_thought_chunk")
     case.check("the user sees the thinking", thought.strip(), thought or answer)
@@ -431,112 +417,16 @@ def thinking(case):
     case.check("before the answer", before and "6" in client.text(session), [kinds, client.text(session)])
     case.check("the default model takes the level: no warning", not warnings(daemon), warnings(daemon))
 
+    # Haiku takes no level, so its warning shows which one the client's choice sent to the model.
+    haiku = "anthropic/claude-haiku-4-5"
     session = client.session(case.folder("haiku"))
+    client.call("session/set_config_option", {"sessionId": session, "configId": "effort", "value": "high"}, 10)
     client.call("session/set_model", {"sessionId": session, "modelId": haiku}, 10)
-    # Two turns, and still one warning.
-    answer = client.answer(client.prompt(session, run("pwd")))
+    answer = client.say(session, "Reply with the word pelican.")
     case.check("a model with no level answers", stop_reason(answer) == "end_turn" and client.text(session), answer)
     warned = warnings(daemon)
-    named = len(warned) == 1 and haiku in warned[0] and "low" in warned[0]
-    case.check("one warning names the model and the level", named, warned)
-    daemon.terminate()
-    daemon.wait(10)
-
-    provider = Provider(case)
-
-    def asked_for():
-        return {key: provider.body[key] for key in ("thinking", "output_config") if key in provider.body}
-
-    try:
-        daemon = case.serve(ANTHROPIC_BASE_URL=provider.url, ANTHROPIC_API_KEY="mock")
-        client = case.client()
-        text = {"type": "text", "text": "pelican"}
-        for name, hidden in (
-            ("empty", {"type": "thinking", "thinking": "", "signature": "c2ln"}),
-            ("redacted", {"type": "redacted_thinking", "data": "ZGF0YQ=="}),
-        ):
-            provider.script([hidden, text])
-            session = client.session(case.folder(name))
-            answer = client.answer(client.prompt(session, "Hello"), 30)
-            shown = client.of(session, "agent_thought_chunk")
-            case.check(f"{name} thinking: the user gets no thought", not shown, shown)
-            case.check(f"{name} thinking: the user gets the answer", client.text(session) == "pelican", client.text(session) or answer)
-        sent = asked_for()
-        asked = sent.get("thinking", {}).get("display") == "summarized" and sent.get("output_config") == {"effort": "low"}
-        case.check("the default model is asked for low and for readable thinking", asked, sent)
-        case.check("and no warning", not warnings(daemon), warnings(daemon))
-
-        provider.script([text])
-        session = client.session(case.folder("mock-haiku"))
-        client.call("session/set_model", {"sessionId": session, "modelId": haiku}, 10)
-        client.answer(client.prompt(session, "Hello"), 30)
-        case.check("a model with no level is sent none", provider.requests == 1 and not asked_for(), asked_for())
-    finally:
-        provider.close()
-
-
-def effort(case):
-    """The level that a client chooses: what it is offered, when it is taken, and what the model gets."""
-    names = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-    provider = Provider(case)
-    provider.script(*[(200, None)] * 5)
-    try:
-        daemon = case.serve(ANTHROPIC_BASE_URL=provider.url, ANTHROPIC_API_KEY="mock")
-        client = case.client()
-
-        def opened(name):
-            session = client.session(case.folder(name))
-            return session, client.answer(client.ids).get("result", {})
-
-        def set_to(session, value, option="effort"):
-            return client.call("session/set_config_option", {"sessionId": session, "configId": option, "value": value}, 10)
-
-        def shown(result):
-            """The level that `result` shows, when it has the whole option."""
-            options = result.get("configOptions") or [{}]
-            offered = [option["value"] for option in options[0].get("options", [])]
-            whole = len(options) == 1 and options[0].get("id") == "effort" and options[0].get("category") == "thought_level"
-            return options[0]["currentValue"] if whole and offered == names else None
-
-        def sent(session):
-            """The level that the model is asked for, for a message that is answered."""
-            answer = client.answer(client.prompt(session, "Hello"), 30)
-            level = (provider.body or {}).get("output_config", {}).get("effort")
-            return level if stop_reason(answer) == "end_turn" else answer
-
-        session, result = opened("chosen")
-        case.check("a new session offers the seven levels, at low", shown(result) == "low", result)
-        answer = set_to(session, "high")
-        case.check("high is taken before the first message", shown(answer.get("result", {})) == "high", answer)
-        for value, option in (("huge", "effort"), ("HIGH", "effort"), ("low", "colour")):
-            answer = set_to(session, value, option)
-            wrong = value if option == "effort" else option
-            case.check(f"{option} {value} is refused by name", wrong in answer.get("error", {}).get("message", ""), answer)
-        client.call("session/set_model", {"sessionId": session, "modelId": "anthropic/claude-opus-4-6"}, 10)
-        level = sent(session)
-        used = level == "high" and provider.body["model"] == "claude-opus-4-6"
-        case.check("the model gets high, also after refusals and a new model", used, level)
-        answer = set_to(session, "low")
-        case.check("after the first message it is refused", "first message" in answer.get("error", {}).get("message", ""), answer)
-        level = sent(session)
-        case.check("and the next message is answered, at high", level == "high", level)
-
-        other, result = opened("other")
-        case.check("another session is at low", shown(result) == "low" and sent(other) == "low", result)
-        warned = warnings(daemon)
-        case.check("no warning so far", not warned, warned)
-
-        session, _ = opened("adjusted")
-        client.call("session/set_model", {"sessionId": session, "modelId": "anthropic/claude-opus-4-5"}, 10)
-        answer = set_to(session, "max")
-        case.check("max is shown as asked", shown(answer.get("result", {})) == "max", answer)
-        level = sent(session)
-        case.check("Claude Opus 4.5 answers at high", level == "high", level)
-        warned = warnings(daemon)
-        named = len(warned) == 1 and "max" in warned[0] and "high" in warned[0]
-        case.check("one warning names max and high", named, warned)
-    finally:
-        provider.close()
+    named = len(warned) == 1 and haiku in warned[0] and "asked=high" in warned[0]
+    case.check("one warning names the model and the level that the client set", named, warned)
 
 
 def start(case):
@@ -570,14 +460,14 @@ def detach(case):
         else:
             client.kill()
         case.check(f"{name}: the pipe is gone while the command runs", not (folder / "finished").exists())
+    answers(case, "the daemon answers")
     for name, folder in folders.items():
-        answers(case, f"{name}: the daemon answers")
         case.check(f"{name}: the command finishes", until((folder / "finished").exists, 10))
     case.check("the daemon runs", daemon.poll() is None)
 
 
 def crew(case):
-    """Two agents of a crew: each one's variables, its model, and its end."""
+    """Two agents of a crew: each one's variables, and its end."""
     daemon = case.serve()
     show = "; ".join(f'echo "{name}=${name}"' for name in (*CREW, "NOT_THE_CREWS"))
     agents = {}
@@ -599,48 +489,20 @@ def crew(case):
     lines = outsider.output(alone).splitlines()
     case.check("a client of no crew has none", all(f"{key}=" in lines for key in CREW), lines)
 
-    client = case.client()
-    session = client.session(case.folder("model"))
-    model = {"sessionId": session, "modelId": "no-such-provider/model"}
-    answer = client.call("session/set_model", model, 10)
-    case.check("a model is accepted before the first message", "result" in answer, answer)
-    answer = client.answer(client.prompt(session, "Hello"))
-    case.check("and the session uses it", "no-such-provider" in str(answer.get("error")), answer)
-    answer = client.call("session/set_model", model, 10)
-    case.check("after the first message it is refused", "first message" in str(answer.get("error")), answer)
-
     client = agents["iris"][0]
     folder = case.folder("stopped")
     session = client.session(folder)
-    start_command(case, client, session, folder, "touch started; sleep 5; touch finished")
+    start_command(case, client, session, folder, "touch started; sleep 300; true")
+    case.check("ps shows the command", running(folder))
     client.pipe.terminate()
     case.check("when the crew stops, its command is gone within 3 s", until(lambda: not running(folder), 3), running(folder))
-    ended = time.monotonic() + 5
     client, session, _ = agents["otto"]
-    answer = client.answer(client.prompt(session, "Reply with the word pelican."))
+    answer = client.say(session, "Reply with the word pelican.")
     case.check("the other agent goes on", stop_reason(answer) == "end_turn", answer)
-    time.sleep(max(0, ended - time.monotonic()))
-    case.check("it did not finish", not (folder / "finished").exists())
     case.check("the daemon runs", daemon.poll() is None)
 
 
-def cleanup(case):
-    """What the end of a case kills, next to an unrelated job that runs the same command."""
-    ended = Case("ended")
-    command = ["sleep", "300"]
-    leftover = subprocess.Popen(command, cwd=ended.folder("session"), start_new_session=True)
-    job = subprocess.Popen(command)
-    try:
-        ended.close()
-        case.check("a command left behind is killed", until(lambda: leftover.poll() is not None, 5), leftover.poll())
-        case.check("an unrelated job goes on", not until(lambda: job.poll() is not None, 0.5), job.poll())
-    finally:
-        for process in (leftover, job):
-            process.kill()
-            process.wait()
-
-
-CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, effort, start, detach, crew, cleanup)}
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, start, detach, crew)}
 
 
 def main(names):

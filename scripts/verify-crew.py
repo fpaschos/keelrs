@@ -73,8 +73,8 @@ def env(**changes):
     return {**kept, "TMPDIR": str(ROOT / "tmp"), **changes}
 
 
-def run(*command, **options):
-    done = subprocess.run(command, cwd=REPO, env=env(), capture_output=True, text=True, timeout=60, **options)
+def run(*command):
+    done = subprocess.run(command, cwd=REPO, env=env(), capture_output=True, text=True, timeout=60)
     if done.returncode:
         raise RuntimeError(f"{command}: {done.stdout} {done.stderr}")
     return done.stdout
@@ -220,7 +220,9 @@ def main():
     session("iris")
     check("3 the issue has the cause", "add.sh" in found and re.search(r"subtract|minus|`-`|\$1 - \$2", found), found)
     check("4 the investigator hands the issue to the builders", "build" in handed.get("labels", []), handed.get("labels"))
-    check("5 iris's bash has her name", "actor=iris" in found, found[-400:])
+    # She may write it after she hands the issue on.
+    noted = follow(lambda i: "actor=iris" in i.get("notes", ""), 30).get("notes", "")
+    check("5 iris's bash has her name", "actor=iris" in noted, noted[-400:])
     otto = session("otto")
     check("5 otto's bash has his", "actor=otto agent=otto" in otto, otto[-400:])
     setting = otto.partition("Setting model")[2][:200]
