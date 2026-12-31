@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Run the checks (fmt, clippy, test, deny) in both workspaces.
 #   usage: scripts/checks.sh [--if-changed]
-# --if-changed: skip when no Rust-relevant file differs from HEAD (staged or
-# not), for a pre-commit check. Without it, the test of .githooks/pre-commit
-# runs too. fmt runs first: when it fails, the slow checks are skipped. Exits 1
-# with the failed checks and the last 80 lines of output.
+# --if-changed: the quick check before a commit, with no tests. It is skipped
+# when no Rust-relevant file differs from HEAD (staged or not). Without it, the
+# test of .githooks/pre-commit runs too. fmt runs first: when it fails, the slow
+# checks are skipped. Exits 1 with the failed checks and the last 80 lines of
+# output.
 
 set -uo pipefail
 
@@ -33,7 +34,7 @@ done
 if ((${#failed[@]} == 0)); then
   for m in "${manifests[@]}"; do
     run "$m: clippy" cargo clippy --locked --workspace --all-targets --all-features --manifest-path "$m" -- -D warnings
-    run "$m: test" cargo test --locked --workspace --manifest-path "$m"
+    [[ ${1:-} == --if-changed ]] || run "$m: test" cargo test --locked --workspace --manifest-path "$m"
     if command -v cargo-deny &>/dev/null; then
       run "$m: deny" cargo deny --manifest-path "$m" --offline check
     else

@@ -2,7 +2,7 @@
 
 ## Setup
 
-Once per clone: `git config core.hooksPath .githooks`. Git then runs `scripts/checks.sh --if-changed` before each commit, and refuses the commit when it fails.
+Once per clone: `git config core.hooksPath .githooks`. Git then runs `scripts/checks.sh --if-changed` before each commit, and refuses the commit when it fails. It runs no tests: `scripts/checks.sh` does, and must pass before a merge or a push to `main`.
 
 ## Success metrics
 
