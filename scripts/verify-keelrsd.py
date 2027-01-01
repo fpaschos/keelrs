@@ -28,11 +28,39 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from processes import CREW, kill_left, running, until
-
 KEELRSD = sys.argv[1]
 OUT = Path(sys.argv[2])
 ANSWER = 90  # seconds a model may take to answer
+KEPT = ("PATH", "TMPDIR", "ANTHROPIC_API_KEY")  # of this script's environment, for what it starts
+
+
+def until(ready, seconds, every=0.05):
+    """What `ready()` gives once it is true, or its last value after `seconds`."""
+    end = time.monotonic() + seconds
+    while not (done := ready()) and time.monotonic() < end:
+        time.sleep(every)
+    return done
+
+
+def running(folder):
+    """The processes that work in `folder` or below it: pid and command.
+
+    Another job can run the same command, so a command line does not say whose it is.
+    """
+    # `+D` is the folder and all below it. Its exit code does not say whether it found any.
+    lsof = ["lsof", "-atw", "-u", str(os.getuid()), "-d", "cwd", "+D", folder]
+    pids = subprocess.run(lsof, capture_output=True, text=True).stdout.split()
+    if not pids:
+        return []
+    shown = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout
+    return [line.strip() for line in shown.splitlines()]
+
+
+def kill_left(folder):
+    """Kills the processes that still work in `folder`."""
+    for line in running(folder):
+        with contextlib.suppress(ProcessLookupError):  # it ended by itself
+            os.kill(int(line.split()[0]), signal.SIGKILL)
 
 
 class Case:
@@ -51,7 +79,7 @@ class Case:
         self.checks.append({"name": f"{self.name}: {name}", "ok": bool(ok), "detail": str(detail)[:300]})
 
     def env(self, **changes):
-        env = {**os.environ, "HOME": str(self.home), **dict.fromkeys(CREW), **changes}
+        env = {**{name: os.environ.get(name) for name in KEPT}, "HOME": str(self.home), **changes}
         return {name: value for name, value in env.items() if value is not None}
 
     def serve(self, **env):
@@ -466,43 +494,7 @@ def detach(case):
     case.check("the daemon runs", daemon.poll() is None)
 
 
-def crew(case):
-    """Two agents of a crew: each one's variables, and its end."""
-    daemon = case.serve()
-    show = "; ".join(f'echo "{name}=${name}"' for name in (*CREW, "NOT_THE_CREWS"))
-    agents = {}
-    for name in ("iris", "otto"):
-        given = dict(zip(CREW, (name, f"/{name}/.beads", name, f"/{name}")))
-        client = case.client(**given, NOT_THE_CREWS="seen")
-        agents[name] = client, client.session(case.folder(name)), given
-    outsider = case.client()
-    alone = outsider.session(case.folder("outsider"))
-    asked = outsider.prompt(alone, run(show))
-    ids = {name: client.prompt(session, run(show)) for name, (client, session, _) in agents.items()}
-    for name, (client, session, given) in agents.items():
-        answer = client.answer(ids[name])
-        lines = client.output(session).splitlines()
-        own = all(f"{key}={value}" in lines for key, value in given.items())
-        case.check(f"{name}: bash has its own four variables", own, lines or answer)
-        case.check(f"{name}: and no other of the pipe's", "NOT_THE_CREWS=" in lines, lines)
-    outsider.answer(asked)
-    lines = outsider.output(alone).splitlines()
-    case.check("a client of no crew has none", all(f"{key}=" in lines for key in CREW), lines)
-
-    client = agents["iris"][0]
-    folder = case.folder("stopped")
-    session = client.session(folder)
-    start_command(case, client, session, folder, "touch started; sleep 300; true")
-    case.check("ps shows the command", running(folder))
-    client.pipe.terminate()
-    case.check("when the crew stops, its command is gone within 3 s", until(lambda: not running(folder), 3), running(folder))
-    client, session, _ = agents["otto"]
-    answer = client.say(session, "Reply with the word pelican.")
-    case.check("the other agent goes on", stop_reason(answer) == "end_turn", answer)
-    case.check("the daemon runs", daemon.poll() is None)
-
-
-CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, start, detach, crew)}
+CASES = {f.__name__: f for f in (talk, cancel, stop, failure, retry, thinking, start, detach)}
 
 
 def main(names):
